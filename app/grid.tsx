@@ -25,6 +25,10 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
   const dayList = Array.from({ length: days }, (_, i) => addDays(start, i));
   const busy = busyFor(s.rules, s.excs, start, days);
   const tasks = Object.values(s.tasks).filter(t => t.start_at && (mode === 'today' || matchFilter(s.filter === 'carried' ? 'all' : s.filter, t)));
+  // Tâches pour la journée (sans heure) : petite bande sous l'en-tête de chaque jour.
+  const dayIso = dayList.map(isoDay);
+  const allDay = Object.values(s.tasks).filter(t => t.day_date && dayIso.includes(t.day_date) && (mode === 'today' || matchFilter(s.filter === 'carried' ? 'all' : s.filter, t)))
+    .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || a.title.localeCompare(b.title));
 
   // Défile jusqu'à l'heure actuelle (ou 7:00) à l'ouverture.
   useEffect(() => {
@@ -115,17 +119,33 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
   return (
     <div class="grid-wrap" ref={wrap} style={{ height: height || 'auto' }}>
       <div style={{ minWidth: minWidth ? minWidth + 'px' : undefined }}>
+        <div class="grid-top">
         {showHead && (
           <div class="wk-head" style={{ gridTemplateColumns: cols }}>
             <div />
             {dayList.map(d => (
-              <div class="dayhead">
+              <div class={'dayhead' + (sameDay(d, now) ? ' is-today' : '')}>
                 <span class="n">{DAY_SHORT[(d.getDay() + 6) % 7]}</span>
                 <span class={'d' + (sameDay(d, now) ? ' today' : '')}>{d.getDate()}</span>
               </div>
             ))}
           </div>
         )}
+        {allDay.length > 0 && (
+          <div class="allday" style={{ gridTemplateColumns: cols }}>
+            <div class="allday-l">Journée</div>
+            {dayIso.map(di => (
+              <div class={'allday-c' + (mode === 'plan' && di === isoDay(now) ? ' is-today' : '')}>
+                {allDay.filter(t => t.day_date === di).map(t => {
+                  const c = pc(projectOf(s.projects, t.project_id).color);
+                  return <button type="button" class={'ev-day' + (t.status === 'done' ? ' done' : '')} style={{ background: c.bg, color: c.fg }}
+                    onClick={() => set({ detail: t.id })} aria-label={`${t.title}, toute la journée`}>{t.series_id ? '↻ ' : ''}{t.title}</button>;
+                })}
+              </div>
+            ))}
+          </div>
+        )}
+        </div>
         <div class="wk-body" style={{ gridTemplateColumns: cols }}>
           <div class="hours">{hours.map(hh => <div class="h" style={{ height: hourH + 'px' }}>{hh}:00</div>)}</div>
           {dayList.map((d, i) => {
@@ -134,7 +154,7 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
             const laid = lanes(dayTasks.map(t => ({ t, s: new Date(t.start_at!).getTime(), e: new Date(t.end_at!).getTime() })));
             const we = (d.getDay() + 6) % 7 >= 5;
             return (
-              <div class={'daycol' + (we ? ' we' : '') + (hover?.day === i ? ' over' : '')}
+              <div class={'daycol' + (we ? ' we' : '') + (hover?.day === i ? ' over' : '') + (mode === 'plan' && sameDay(d, now) ? ' is-today' : '')}
                 onDragOver={onDragOver(i) as any} onDragLeave={() => setHover(null)} onDrop={onDrop(i) as any}>
                 {hours.map(hh => (
                   <button type="button" class="cell" style={{ height: hourH + 'px' }} tabIndex={-1}

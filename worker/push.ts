@@ -89,6 +89,16 @@ export async function runAlerts(env: Env) {
     const a1 = x.alert1_min ?? d1, a2 = x.alert2_min ?? d2;
     consider('task:' + x.id, new Date(x.start_at).getTime(), a2 === a1 ? [a1] : [a1, a2], m => ({ title: x.title, body: `${label(m)} · ${hhmm(x.start_at)} – ${hhmm(x.end_at)}${x.pname ? ' · ' + x.pname : ''}`, tag: 'task-' + x.id + '-' + m, url: '/today' }));
   }
+  // Tâches pour la journée : alerte ce jour-là à une heure fixe (minutes depuis minuit ; par défaut 10:00).
+  const dd = Number((await getSetting(env, 'day_alert_default')) ?? 600);
+  const today = todayLocal(), dayTasks = (await env.DB.prepare("SELECT t.*, p.name AS pname FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.day_date IN (?, ?) AND t.status != 'done' AND t.deleted_at IS NULL")
+    .bind(addDaysLocal(today, -1), today).all()).results as any[];
+  for (const x of dayTasks) {
+    const at = x.alert1_min ?? dd; if (at < 0) continue;
+    const fire = localToUTC(`${x.day_date}T${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`).getTime();
+    // start = l'heure de l'alerte, minute 0 → envoi quand l'heure est atteinte
+    consider('day:' + x.id + ':' + x.day_date, fire, [0], () => ({ title: x.title, body: `Aujourd’hui${x.pname ? ' · ' + x.pname : ''}`, tag: 'day-' + x.id, url: '/today' }));
+  }
   const rules = (await env.DB.prepare('SELECT * FROM busy_rules WHERE alert_min IS NOT NULL AND alert_min >= 0').all()).results as any[];
   if (rules.length) {
     const occ = await busyBetween(env, addDaysLocal(todayLocal(), -1), 3);

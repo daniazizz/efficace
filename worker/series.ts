@@ -1,5 +1,5 @@
 // Tâches récurrentes : une série (titre, projet, chaque semaine ou chaque mois, heures) crée de vraies tâches
-// pour les 3 prochaines semaines. Sans horaire, l'occurrence va dans l'Inbox une semaine avant, avec l'échéance.
+// pour les 3 prochaines semaines. Sans horaire, l'occurrence est une tâche pour la journée.
 // Chaque occurrence se modifie, se clôture ou se supprime seule.
 import { Env, now, uid } from './api';
 import { validAlert } from './push';
@@ -44,11 +44,10 @@ export async function generateSeries(env: Env, onlyId?: string) {
     for (let i = 0; i < HORIZON; i++) {
       const day = addDaysLocal(today, i);
       if (!matches(s, day)) continue;
-      if (!s.start_time) { // sans horaire : dans l'Inbox une semaine avant, échéance ce jour-là
-        if (i > 7) continue;
-        stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasks (id, title, notes, project_id, status, estimate_min, due_date, start_at, end_at, priority, done_at, position, carried_over, carried_over_at, created_at, updated_at, alert1_min, alert2_min, series_id, series_date)
-          VALUES (?, ?, ?, ?, 'todo', NULL, ?, NULL, NULL, 0, NULL, 0, 0, NULL, ?, ?, NULL, NULL, ?, ?)`)
-          .bind(uid(), s.title, s.notes || '', s.project_id, day, t, t, s.id, day));
+      if (!s.start_time) { // sans horaire : une tâche pour la journée (alerte ce jour-là)
+        stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasks (id, title, notes, project_id, status, estimate_min, due_date, start_at, end_at, priority, done_at, position, carried_over, carried_over_at, created_at, updated_at, alert1_min, alert2_min, series_id, series_date, day_date)
+          VALUES (?, ?, ?, ?, 'planned', NULL, NULL, NULL, NULL, 0, NULL, 0, 0, NULL, ?, ?, ?, NULL, ?, ?, ?)`)
+          .bind(uid(), s.title, s.notes || '', s.project_id, t, t, s.alert1_min, s.id, day, day));
         continue;
       }
       const slot = slotOf(s, day);

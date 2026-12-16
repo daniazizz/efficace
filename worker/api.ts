@@ -1,6 +1,7 @@
 // Efficace : API (Cloudflare Pages, mode _worker.js) sur D1.
 import { vapid, sendAll, validAlert } from './push';
 import { generateSeries, createSeries, updateSeries, deleteSeries } from './series';
+import { todayLocal, utcToLocal } from './mcp';
 export interface Env { DB: D1Database }
 type D1Database = any;
 
@@ -90,10 +91,12 @@ export async function carryOver(env: Env) {
   const t = now();
   await env.DB.prepare(`UPDATE tasks SET status='todo', start_at=NULL, end_at=NULL, carried_over=1, carried_over_at=?, updated_at=?
     WHERE start_at IS NOT NULL AND end_at < ? AND status != 'done' AND deleted_at IS NULL AND series_id IS NULL`).bind(t, t, cutoff).run();
+  await env.DB.prepare(`UPDATE tasks SET status='todo', day_date=NULL, carried_over=1, carried_over_at=?, updated_at=?
+    WHERE day_date IS NOT NULL AND day_date < ? AND status != 'done' AND deleted_at IS NULL AND series_id IS NULL`).bind(t, t, todayLocal()).run();
   await generateSeries(env); // occurrences des tâches récurrentes, 3 semaines à l'avance
 }
 
-const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min', 'alert1_min', 'alert2_min'];
+const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min', 'alert1_min', 'alert2_min', 'day_date'];
 const STATUSES = ['todo', 'planned', 'in_progress', 'done'];
 export const COLORS = ['orange', 'blue', 'green', 'violet', 'pink', 'teal'];
 
@@ -108,6 +111,10 @@ export function cleanTask(input: any, partial: boolean) {
   if ('status' in out && !STATUSES.includes(out.status)) throw new Error('Statut inconnu.');
   if ('actual_min' in out && out.actual_min !== null && !(Number.isInteger(out.actual_min) && out.actual_min >= 0 && out.actual_min <= 24 * 60)) throw new Error('Temps passé invalide.');
   for (const k of ['alert1_min', 'alert2_min']) if (k in out && !validAlert(out[k])) throw new Error('Alerte invalide.');
+  if ('day_date' in out && out.day_date !== null && !/^\d{4}-\d{2}-\d{2}$/.test(out.day_date)) throw new Error('Jour invalide.');
+  // Une tâche est soit à une heure précise, soit pour la journée.
+  if (out.day_date) { out.start_at = null; out.end_at = null; }
+  else if (out.start_at) out.day_date = null;
   if ('start_at' in out || 'end_at' in out) {
     const s = out.start_at ?? null, e = out.end_at ?? null;
     if ((s === null) !== (e === null)) throw new Error('Début et fin vont ensemble.');
@@ -164,13 +171,18 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   // Réglages d’affichage
   if (p === '/settings' && m === 'GET') {
     return json({ grid_start: Number((await getSetting(env, 'grid_start')) || 5), grid_end: Number((await getSetting(env, 'grid_end')) || 24),
-      alert1_default: Number((await getSetting(env, 'alert1_default')) ?? 15), alert2_default: Number((await getSetting(env, 'alert2_default')) ?? -1) });
+      alert1_default: Number((await getSetting(env, 'alert1_default')) ?? 15), alert2_default: Number((await getSetting(env, 'alert2_default')) ?? -1),
+      day_alert_default: Number((await getSetting(env, 'day_alert_default')) ?? 600) });
   }
   if (p === '/settings' && m === 'PATCH') {
     const b = await body();
     for (const k of ['grid_start', 'grid_end']) if (k in b) {
       const n = Number(b[k]); if (!(n >= 0 && n <= 24)) return err('invalid', 'Heure invalide.');
       await setSetting(env, k, String(n));
+    }
+    if ('day_alert_default' in b) {
+      const n = b.day_alert_default; if (!(Number.isInteger(n) && n >= -1 && n < 1440)) return err('invalid', 'Heure d’alerte invalide.');
+      await setSetting(env, 'day_alert_default', String(n));
     }
     for (const k of ['alert1_default', 'alert2_default']) if (k in b) {
       if (!validAlert(b[k]) || b[k] === null) return err('invalid', 'Alerte invalide.');
@@ -243,16 +255,19 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/tasks' && m === 'GET') {
     const q = url.searchParams;
     let r;
-    if (q.get('unplanned') === '1') r = await env.DB.prepare(`SELECT * FROM tasks WHERE start_at IS NULL AND status != 'done' AND deleted_at IS NULL ORDER BY priority DESC, (due_date IS NULL), due_date, position, created_at DESC`).all();
+    if (q.get('unplanned') === '1') r = await env.DB.prepare(`SELECT * FROM tasks WHERE start_at IS NULL AND day_date IS NULL AND status != 'done' AND deleted_at IS NULL ORDER BY priority DESC, (due_date IS NULL), due_date, position, created_at DESC`).all();
     else if (q.get('carried') === '1') r = await env.DB.prepare(`SELECT * FROM tasks WHERE carried_over = 1 AND status != 'done' AND deleted_at IS NULL ORDER BY carried_over_at DESC`).all();
-    else if (q.get('from') && q.get('to')) r = await env.DB.prepare('SELECT * FROM tasks WHERE start_at IS NOT NULL AND start_at < ? AND end_at > ? AND deleted_at IS NULL ORDER BY start_at').bind(q.get('to'), q.get('from')).all();
+    else if (q.get('from') && q.get('to')) {
+      const fd = utcToLocal(q.get('from'))!.slice(0, 10), td = utcToLocal(q.get('to'))!.slice(0, 10);
+      r = await env.DB.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL AND ((start_at IS NOT NULL AND start_at < ? AND end_at > ?) OR (day_date IS NOT NULL AND day_date >= ? AND day_date < ?)) ORDER BY start_at').bind(q.get('to'), q.get('from'), fd, td).all();
+    }
     else return err('invalid', 'Préciser unplanned, carried ou from/to.');
     return json(r.results);
   }
   if (p === '/tasks' && m === 'POST') {
     let t; try { t = cleanTask(await body(), false); } catch (e: any) { return err('invalid', e.message); }
     const row: any = { id: uid(), notes: '', project_id: null, status: 'todo', estimate_min: null, due_date: null, start_at: null, end_at: null, priority: 0, done_at: null, position: 0, carried_over: 0, carried_over_at: null, created_at: now(), updated_at: now(), ...t };
-    if (row.start_at && row.status === 'todo') row.status = 'planned';
+    if ((row.start_at || row.day_date) && row.status === 'todo') row.status = 'planned';
     const cols = Object.keys(row);
     await env.DB.prepare(`INSERT INTO tasks (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...cols.map(c => row[c])).run();
     return json(row, 201);
@@ -262,9 +277,12 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     const cur: any = await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(mm[1]).first();
     if (!cur) return err('not_found', 'Tâche introuvable.', 404);
     let t: any; try { t = cleanTask(await body(), true); } catch (e: any) { return err('invalid', e.message); }
-    if ('start_at' in t) {
-      if (t.start_at && !('status' in t) && cur.status === 'todo') t.status = 'planned';
-      if (!t.start_at && !('status' in t)) t.status = 'todo';
+    if ('start_at' in t || 'day_date' in t) {
+      const placed = !!(t.start_at || t.day_date) || (!('start_at' in t) && cur.start_at) || (!('day_date' in t) && cur.day_date);
+      if (placed && !('status' in t) && cur.status === 'todo') t.status = 'planned';
+      if (!placed && !('status' in t)) t.status = 'todo';
+      // Passer d'une heure précise à la journée (ou l'inverse) : les alertes n'ont plus le même sens.
+      if (((t.day_date && !cur.day_date) || (t.start_at && cur.day_date)) && !('alert1_min' in t)) { t.alert1_min = null; t.alert2_min = null; }
     }
     if ('status' in t) t.done_at = t.status === 'done' ? (cur.done_at || now()) : null;
     // Temps réellement passé : par défaut la durée planifiée, sinon l'estimation.

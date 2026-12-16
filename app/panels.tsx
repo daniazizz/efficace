@@ -1,7 +1,7 @@
 // Panneaux : détail d'une tâche, choix de créneau, modification d'un créneau indisponible.
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Task, Busy, Rule, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour, ALERTS, alertLabel, wd, DAY_LONG, Series } from './lib';
+import { Task, Busy, Rule, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour, ALERTS, alertLabel, wd, DAY_LONG, Series, DAY_ALERTS, dayAlertLabel } from './lib';
 import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException, closeTask, plannedMin, saveRule, deleteRule, createTask, saveSeries, removeSeries } from './store';
 import { Icon, ProjectPicker, useMedia } from './ui';
 
@@ -54,7 +54,7 @@ export function TaskDetail({ id }: { id: string }) {
           <span style={{ color: 'var(--status-done)', display: 'flex' }}><Icon name="check" /></span>
           <span style={{ flex: 1 }}>Clôturée{t.actual_min != null ? ` · ${fmtDur(t.actual_min) || '0 min'} passées` : ''}</span>
           <button type="button" class="btn" onClick={() => set({ closing: id })}>Modifier le temps</button>
-          <button type="button" class="btn" onClick={() => updateTask(id, { status: t.start_at ? 'planned' : 'todo' })}>Rouvrir</button>
+          <button type="button" class="btn" onClick={() => updateTask(id, { status: t.start_at || t.day_date ? 'planned' : 'todo' })}>Rouvrir</button>
         </div>
       )}
       <label class="field">Titre
@@ -82,15 +82,15 @@ export function TaskDetail({ id }: { id: string }) {
       </label>
       <label class="field">Statut
         <select class="input" value={t.status} onChange={(e: any) => { if (e.target.value === 'done' && t.status !== 'done') { e.target.value = t.status; set({ closing: id }); } else updateTask(id, { status: e.target.value }); }}>
-          {!t.start_at && <option value="todo">À faire</option>}
-          {t.start_at && <option value="planned">Planifiée</option>}
+          {!t.start_at && !t.day_date && <option value="todo">À faire</option>}
+          {(t.start_at || t.day_date) && <option value="planned">Planifiée</option>}
           <option value="in_progress">En cours</option>
           <option value="done">Faite</option>
         </select>
       </label>
       <ScheduleEditor t={t} />
-      {t.start_at && t.status !== 'done' && <AlertPickers t={t} />}
-      {(t.start_at || t.series_id) && <RepeatInfo t={t} />}
+      {(t.start_at || t.day_date) && t.status !== 'done' && <AlertPickers t={t} />}
+      {(t.start_at || t.day_date || t.series_id) && <RepeatInfo t={t} />}
       {!!t.carried_over && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
           <span class="tag-carried">Non terminée</span>
@@ -131,6 +131,7 @@ export function SlotSheet({ id, onClose }: { id: string; onClose: () => void }) 
         <input class="input" type="time" aria-label="Heure" step={900} value={time} onChange={(e: any) => setTime(e.target.value)} style={{ width: '110px' }} />
       </div>
       <button type="button" class="btn btn-primary" onClick={() => { const [y, m, d] = day.split('-').map(Number); const [hh, mi] = time.split(':').map(Number); pick(new Date(y, m - 1, d, hh, mi)); }}>Planifier à cette heure</button>
+      <button type="button" class="btn" onClick={() => { updateTask(id, { day_date: day } as any); onClose(); }}>Ce jour-là, sans heure</button>
     </Shell>
   );
 }
@@ -202,6 +203,8 @@ function ScheduleEditor({ t }: { t: Task }) {
   const [from, setFrom] = useState(st ? hhmm(st) : '18:00');
   const [to, setTo] = useState(en ? (isoDay(en) !== isoDay(st!) ? '24:00' : hhmm(en)) : hhmm(new Date(new Date(2000, 0, 1, 18, 0).getTime() + (t.estimate_min || 60) * 60000)));
   const [err, setErr] = useState('');
+  const [allDay, setAllDay] = useState(!!t.day_date);
+  useEffect(() => { setAllDay(!!t.day_date); if (t.day_date) setDay(t.day_date); }, [t.day_date]);
   useEffect(() => { if (st) { setDay(isoDay(st)); setFrom(hhmm(st)); setTo(isoDay(en!) !== isoDay(st) ? '24:00' : hhmm(en!)); } }, [t.start_at, t.end_at]);
   const apply = (d = day, f = from, e = to) => {
     if (!d || !f || !e) return;
@@ -211,19 +214,27 @@ function ScheduleEditor({ t }: { t: Task }) {
     setErr('');
     updateTask(t.id, { start_at: s0.toISOString(), end_at: e0.toISOString() });
   };
-  const live = !!st; // déjà planifiée : chaque changement s'enregistre
+  const live = !!st || !!t.day_date; // déjà planifiée : chaque changement s'enregistre
+  const setMode = (ad: boolean) => {
+    setAllDay(ad);
+    if (!live) return;
+    if (ad) updateTask(t.id, { day_date: day } as any); else apply();
+  };
   return (
     <div class="card" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px', background: 'var(--bg)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600 }}><Icon name="cal" />{live ? 'Dans le calendrier' : 'Pas encore planifiée'}</div>
-      <label class="field">Jour<input class="input" type="date" value={day} onChange={(e: any) => { setDay(e.target.value); if (live) apply(e.target.value); }} /></label>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+      <label class="field">Jour<input class="input" type="date" value={day} onChange={(e: any) => { setDay(e.target.value); if (live && e.target.value) { if (allDay) updateTask(t.id, { day_date: e.target.value } as any); else apply(e.target.value); } }} /></label>
+      <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px' }}>
+        <input type="checkbox" checked={allDay} onChange={(e: any) => setMode(e.target.checked)} /> Sans heure (toute la journée)
+      </label>
+      {!allDay && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
         <label class="field">Début<input class="input" type="time" step={900} value={from} onChange={(e: any) => { setFrom(e.target.value); if (live) apply(day, e.target.value); }} /></label>
         <label class="field">Fin<input class="input" type="time" step={900} value={to === '24:00' ? '23:59' : to} onChange={(e: any) => { setTo(e.target.value); if (live) apply(day, from, e.target.value); }} /></label>
-      </div>
+      </div>}
       {err && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{err}</div>}
       {live
-        ? <button type="button" class="btn" onClick={() => updateTask(t.id, { start_at: null, end_at: null })}>Retirer du calendrier</button>
-        : <button type="button" class="btn btn-primary" onClick={() => apply()}>Planifier à ce créneau</button>}
+        ? <button type="button" class="btn" onClick={() => updateTask(t.id, { start_at: null, end_at: null, day_date: null } as any)}>Retirer du calendrier</button>
+        : <button type="button" class="btn btn-primary" onClick={() => allDay ? updateTask(t.id, { day_date: day } as any) : apply()}>{allDay ? 'Mettre sur ce jour' : 'Planifier à ce créneau'}</button>}
     </div>
   );
 }
@@ -231,6 +242,14 @@ function ScheduleEditor({ t }: { t: Task }) {
 // Alertes d'une tâche planifiée (par défaut : celles des Réglages).
 function AlertPickers({ t }: { t: Task }) {
   const s = useStore();
+  if (t.day_date) return (
+    <label class="field">Alerte ce jour-là
+      <select class="input" value={t.alert1_min == null ? 'd' : String(t.alert1_min)} onChange={(e: any) => updateTask(t.id, { alert1_min: e.target.value === 'd' ? null : Number(e.target.value) } as any)}>
+        <option value="d">Défaut ({dayAlertLabel(s.dayAlertDefault).toLowerCase()})</option>
+        {(t.alert1_min != null && !DAY_ALERTS.includes(t.alert1_min) ? [...DAY_ALERTS, t.alert1_min].sort((a, b) => a - b) : DAY_ALERTS).map(m => <option value={String(m)}>{dayAlertLabel(m)}</option>)}
+      </select>
+    </label>
+  );
   const pick = (k: 'alert1_min' | 'alert2_min', def: number, label: string) => (
     <label class="field">{label}
       <select class="input" value={t[k] == null ? 'd' : String(t[k])} onChange={(e: any) => updateTask(t.id, { [k]: e.target.value === 'd' ? null : Number(e.target.value) } as any)}>
@@ -314,6 +333,7 @@ export function AddHere() {
         <input class="input" value={title} placeholder="Titre" maxLength={200} onInput={(e: any) => setTitle(e.target.value)} onKeyDown={(e: any) => { if (e.key === 'Enter') add(); }} />
       </label>
       <button type="button" class="btn btn-primary" onClick={add}><Icon name="plus" /> Ajouter la tâche (1 h)</button>
+      <button type="button" class="btn" onClick={async () => { const pid = s.filter !== 'all' && s.filter !== 'none' && s.filter !== 'carried' ? s.filter : null; const row = await createTask({ title: title.trim() || 'Nouvelle tâche', project_id: pid, day_date: isoDay(start) } as any); close(); if (row && !title.trim()) set({ detail: row.id }); }}>Ajouter pour la journée (sans heure)</button>
       <button type="button" class="btn" onClick={() => set({ addHere: null, seriesDialog: { weekday: wd(start) + 1, start: t0, end: t1 } })}>
         <Icon name="cal" /> Tâche récurrente chaque {DAY_LONG[wd(start)]}
       </button>

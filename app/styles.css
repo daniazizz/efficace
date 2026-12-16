@@ -182,3 +182,18 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .today-m .daychip { height: 48px; width: 44px; border-radius: 10px; }
 .app-m .m-header { padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: 8px; }
 .app-m .m-header h1 { font-size: 24px; }
+
+/* Tâches pour la journée : bande sous l'en-tête du jour */
+.grid-top { position: sticky; top: 0; z-index: 5; background: var(--surface); }
+.grid-top .wk-head { position: static; }
+.allday { display: grid; background: var(--surface); border-bottom: 1px solid var(--border); }
+.allday-l { font-size: 9px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; padding: 7px 2px 0; text-align: center; overflow: hidden; }
+.allday-c { display: flex; flex-direction: column; gap: 3px; padding: 4px 3px; border-left: 1px solid var(--grid-line); min-width: 0; }
+.ev-day { border: 0; border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.ev-day.done { opacity: .6; text-decoration: line-through; }
+
+/* Jour actuel dans la semaine : colonne teintée très légèrement, de l'en-tête jusqu'en bas */
+.dayhead.is-today, .allday-c.is-today, .daycol.is-today { background-color: color-mix(in srgb, var(--accent) 7%, transparent); }
+.dayhead.is-today { box-shadow: inset 0 3px 0 var(--accent); }
+.dayhead.is-today .n { color: var(--accent-strong); }
+[data-theme="light"] .dayhead.is-today, [data-theme="light"] .allday-c.is-today, [data-theme="light"] .daycol.is-today { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }

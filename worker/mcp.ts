@@ -170,7 +170,7 @@ async function view(env: Env, t: any) {
   const all = await projects(env);
   return {
     id: t.id, title: t.title, project: all.find(x => x.id === t.project_id)?.name || 'Général', status: t.status,
-    start: utcToLocal(t.start_at), end: utcToLocal(t.end_at), estimate_min: t.estimate_min, actual_min: t.actual_min ?? null,
+    start: utcToLocal(t.start_at), end: utcToLocal(t.end_at), ...(t.day_date ? { all_day: t.day_date } : {}), estimate_min: t.estimate_min, actual_min: t.actual_min ?? null,
     due_date: t.due_date, priority: t.priority ? 'haute' : 'normale', unfinished_tag: !!t.carried_over, notes: t.notes || '',
     alerts: { first: t.alert1_min ?? 'défaut', second: t.alert2_min ?? 'défaut' },
     ...(t.series_id ? { recurring_series_id: t.series_id } : {}),
@@ -186,7 +186,12 @@ async function getTask(env: Env, id: string) {
 async function patchTask(env: Env, id: string, patch: any) {
   const cur = await getTask(env, id);
   const t: any = cleanTask(patch, true);
-  if ('start_at' in t) { if (t.start_at && !('status' in t) && cur.status === 'todo') t.status = 'planned'; if (!t.start_at && !('status' in t)) t.status = 'todo'; }
+  if ('start_at' in t || 'day_date' in t) {
+    const placed = !!(t.start_at || t.day_date) || (!('start_at' in t) && cur.start_at) || (!('day_date' in t) && cur.day_date);
+    if (placed && !('status' in t) && cur.status === 'todo') t.status = 'planned';
+    if (!placed && !('status' in t)) t.status = 'todo';
+    if (((t.day_date && !cur.day_date) || (t.start_at && cur.day_date)) && !('alert1_min' in t)) { t.alert1_min = null; t.alert2_min = null; }
+  }
   if ('status' in t) t.done_at = t.status === 'done' ? (cur.done_at || now()) : null;
   if (t.status === 'done') { t.carried_over = 0; if (!('actual_min' in t) && cur.actual_min == null) { const s0 = t.start_at ?? cur.start_at, e0 = t.end_at ?? cur.end_at; t.actual_min = s0 && e0 ? Math.round((new Date(e0).getTime() - new Date(s0).getTime()) / 60000) : cur.estimate_min ?? null; } }
   if ('status' in t && t.status !== 'done') t.actual_min = null;
@@ -196,7 +201,7 @@ async function patchTask(env: Env, id: string, patch: any) {
   return view(env, await getTask(env, id));
 }
 async function tasksBetween(env: Env, fromDay: string, toDayExcl: string) {
-  return (await env.DB.prepare('SELECT * FROM tasks WHERE start_at IS NOT NULL AND start_at < ? AND end_at > ? AND deleted_at IS NULL ORDER BY start_at').bind(localToUTC(toDayExcl).toISOString(), localToUTC(fromDay).toISOString()).all()).results as any[];
+  return (await env.DB.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL AND ((start_at IS NOT NULL AND start_at < ? AND end_at > ?) OR (day_date IS NOT NULL AND day_date >= ? AND day_date < ?)) ORDER BY day_date IS NULL, start_at').bind(localToUTC(toDayExcl).toISOString(), localToUTC(fromDay).toISOString(), fromDay, toDayExcl).all()).results as any[];
 }
 export async function busyBetween(env: Env, fromDay: string, days: number) {
   const rules = (await env.DB.prepare('SELECT * FROM busy_rules').all()).results as any[];
@@ -216,14 +221,14 @@ export async function busyBetween(env: Env, fromDay: string, days: number) {
 }
 function durationOf(t: any) { return t.start_at && t.end_at ? Math.round((new Date(t.end_at).getTime() - new Date(t.start_at).getTime()) / 60000) : (t.estimate_min || 60); }
 
-const ALERT_DOC = 'Alerte push : minutes avant le début (0 = au début, 1440 = la veille), -1 = aucune, null = réglage par défaut.';
+const ALERT_DOC = 'Alerte push : minutes avant le début (0 = au début, 1440 = la veille), -1 = aucune, null = réglage par défaut. Pour une tâche pour la journée (sans heure) : heure de l’alerte ce jour-là en minutes depuis minuit (600 = 10:00).';
 const TOOLS: Tool[] = [
   { name: 'get_overview', readOnly: true, description: 'Vue d’ensemble d’une journée (aujourd’hui par défaut) : tâches planifiées heure par heure, créneaux indisponibles, nombre de tâches dans l’Inbox et tâches non terminées revenues.',
     inputSchema: { type: 'object', properties: { date: str('Jour AAAA-MM-JJ (par défaut aujourd’hui).') } },
     run: async (a, env) => {
       const day = a.date || todayLocal();
       const planned = await tasksBetween(env, day, addDaysLocal(day, 1));
-      const inbox: any = await env.DB.prepare("SELECT count(*) n FROM tasks WHERE start_at IS NULL AND status != 'done' AND deleted_at IS NULL").first();
+      const inbox: any = await env.DB.prepare("SELECT count(*) n FROM tasks WHERE start_at IS NULL AND day_date IS NULL AND status != 'done' AND deleted_at IS NULL").first();
       const carried = (await env.DB.prepare("SELECT * FROM tasks WHERE carried_over = 1 AND status != 'done' AND deleted_at IS NULL").all()).results as any[];
       return { date: day, now_brussels: utcToLocal(new Date().toISOString()), planned: await views(env, planned), unavailable: await busyBetween(env, day, 1), inbox_count: inbox.n, unfinished_returned: await views(env, carried) };
     } },
@@ -232,7 +237,7 @@ const TOOLS: Tool[] = [
     run: async (a, env) => {
       let rows: any[] = [];
       const day = a.date || todayLocal();
-      if (a.view === 'inbox') rows = (await env.DB.prepare("SELECT * FROM tasks WHERE start_at IS NULL AND status != 'done' AND deleted_at IS NULL ORDER BY priority DESC, (due_date IS NULL), due_date, created_at DESC").all()).results as any[];
+      if (a.view === 'inbox') rows = (await env.DB.prepare("SELECT * FROM tasks WHERE start_at IS NULL AND day_date IS NULL AND status != 'done' AND deleted_at IS NULL ORDER BY priority DESC, (due_date IS NULL), due_date, created_at DESC").all()).results as any[];
       else if (a.view === 'day') rows = await tasksBetween(env, day, addDaysLocal(day, 1));
       else if (a.view === 'week') { const mon = mondayOf(day); rows = await tasksBetween(env, mon, addDaysLocal(mon, 7)); }
       else if (a.view === 'unfinished') rows = (await env.DB.prepare("SELECT * FROM tasks WHERE carried_over = 1 AND status != 'done' AND deleted_at IS NULL ORDER BY carried_over_at DESC").all()).results as any[];
@@ -242,20 +247,21 @@ const TOOLS: Tool[] = [
       if (a.project !== undefined) { const pid = await resolveProject(env, a.project); rows = rows.filter(r => (r.project_id || null) === pid); }
       return { count: rows.length, tasks: await views(env, rows) };
     } },
-  { name: 'create_task', description: 'Crée une tâche. Sans start, elle va dans l’Inbox. Avec start (et end ou duration_min), elle est planifiée dans le calendrier.',
-    inputSchema: { type: 'object', properties: { title: str('Titre.'), project: str('Nom du projet (CAWO, EasyPermits, Perso…) ou Général.'), notes: str('Texte libre.'), estimate_min: int('Durée estimée en minutes (multiple de 15).'), due_date: str('Échéance AAAA-MM-JJ.'), priority: { type: 'string', enum: ['normale', 'haute'] }, start: str('Début. ' + WHEN), end: str('Fin. ' + WHEN), duration_min: int('Durée si end absent (par défaut estimate_min, sinon 60).'), alert1_min: { type: ['integer', 'null'], description: ALERT_DOC }, alert2_min: { type: ['integer', 'null'], description: ALERT_DOC } }, required: ['title'] },
+  { name: 'create_task', description: 'Crée une tâche. Sans start ni date, elle va dans l’Inbox. Avec start (et end ou duration_min), elle est planifiée à une heure précise. Avec date seule, c’est une tâche pour la journée, sans heure (affichée en haut du jour, alerte ce jour-là à 10:00 par défaut).',
+    inputSchema: { type: 'object', properties: { title: str('Titre.'), project: str('Nom du projet (CAWO, EasyPermits, Perso…) ou Général.'), notes: str('Texte libre.'), estimate_min: int('Durée estimée en minutes (multiple de 15).'), due_date: str('Échéance AAAA-MM-JJ.'), priority: { type: 'string', enum: ['normale', 'haute'] }, start: str('Début. ' + WHEN), end: str('Fin. ' + WHEN), duration_min: int('Durée si end absent (par défaut estimate_min, sinon 60).'), date: str('Jour AAAA-MM-JJ pour une tâche pour la journée, sans heure.'), alert1_min: { type: ['integer', 'null'], description: ALERT_DOC }, alert2_min: { type: ['integer', 'null'], description: ALERT_DOC } }, required: ['title'] },
     run: async (a, env) => {
       const pid = await resolveProject(env, a.project);
       const f: any = { title: a.title, notes: a.notes || '', project_id: pid ?? null, estimate_min: a.estimate_min ?? null, due_date: a.due_date ?? null, priority: a.priority === 'haute' ? 1 : 0, alert1_min: a.alert1_min ?? null, alert2_min: a.alert2_min ?? null };
+      if (a.date && !a.start) f.day_date = a.date;
       if (a.start) { const s0 = localToUTC(a.start); const e0 = a.end ? localToUTC(a.end) : new Date(s0.getTime() + (a.duration_min || a.estimate_min || 60) * 60000); f.start_at = s0.toISOString(); f.end_at = e0.toISOString(); }
       const t = cleanTask(f, false);
-      const row: any = { id: uid(), notes: '', project_id: null, status: t.start_at ? 'planned' : 'todo', estimate_min: null, due_date: null, start_at: null, end_at: null, priority: 0, done_at: null, position: 0, carried_over: 0, carried_over_at: null, created_at: now(), updated_at: now(), ...t };
+      const row: any = { id: uid(), notes: '', project_id: null, status: t.start_at || t.day_date ? 'planned' : 'todo', estimate_min: null, due_date: null, start_at: null, end_at: null, priority: 0, done_at: null, position: 0, carried_over: 0, carried_over_at: null, created_at: now(), updated_at: now(), ...t };
       const cols = Object.keys(row);
       await env.DB.prepare(`INSERT INTO tasks (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...cols.map(c => row[c])).run();
       return { created: await view(env, row) };
     } },
-  { name: 'update_task', description: 'Modifie une tâche : titre, projet, notes, durée estimée, échéance, priorité, statut (todo, planned, in_progress, done), créneau (start/end) ou retrait de l’étiquette Non terminée. Pour retirer du calendrier : unschedule=true.',
-    inputSchema: { type: 'object', properties: { id: str('Identifiant de la tâche.'), title: str(''), project: str('Nom du projet ou Général.'), notes: str('Remplace les notes.'), append_notes: str('Ajoute ce texte à la fin des notes.'), estimate_min: int('Minutes.'), due_date: { type: ['string', 'null'], description: 'AAAA-MM-JJ, ou null pour effacer.' }, priority: { type: 'string', enum: ['normale', 'haute'] }, status: { type: 'string', enum: ['todo', 'planned', 'in_progress', 'done'] }, start: str('Nouveau début. ' + WHEN), end: str('Nouvelle fin. ' + WHEN), unschedule: { type: 'boolean' }, clear_unfinished_tag: { type: 'boolean' }, alert1_min: { type: ['integer', 'null'], description: ALERT_DOC }, alert2_min: { type: ['integer', 'null'], description: ALERT_DOC } }, required: ['id'] },
+  { name: 'update_task', description: 'Modifie une tâche : titre, projet, notes, durée estimée, échéance, priorité, statut (todo, planned, in_progress, done), créneau (start/end), jour sans heure (date) ou retrait de l’étiquette Non terminée. Pour retirer du calendrier : unschedule=true.',
+    inputSchema: { type: 'object', properties: { id: str('Identifiant de la tâche.'), title: str(''), project: str('Nom du projet ou Général.'), notes: str('Remplace les notes.'), append_notes: str('Ajoute ce texte à la fin des notes.'), estimate_min: int('Minutes.'), due_date: { type: ['string', 'null'], description: 'AAAA-MM-JJ, ou null pour effacer.' }, priority: { type: 'string', enum: ['normale', 'haute'] }, status: { type: 'string', enum: ['todo', 'planned', 'in_progress', 'done'] }, start: str('Nouveau début. ' + WHEN), end: str('Nouvelle fin. ' + WHEN), date: str('Mettre la tâche sur ce jour, sans heure (AAAA-MM-JJ).'), unschedule: { type: 'boolean' }, clear_unfinished_tag: { type: 'boolean' }, alert1_min: { type: ['integer', 'null'], description: ALERT_DOC }, alert2_min: { type: ['integer', 'null'], description: ALERT_DOC } }, required: ['id'] },
     run: async (a, env) => {
       const cur = await getTask(env, a.id); const p: any = {};
       for (const k of ['title', 'notes', 'estimate_min', 'due_date', 'status', 'alert1_min', 'alert2_min']) if (a[k] !== undefined) p[k] = a[k];
@@ -263,7 +269,8 @@ const TOOLS: Tool[] = [
       if (a.project !== undefined) p.project_id = await resolveProject(env, a.project);
       if (a.priority) p.priority = a.priority === 'haute' ? 1 : 0;
       if (a.clear_unfinished_tag) p.carried_over = 0;
-      if (a.unschedule) { p.start_at = null; p.end_at = null; }
+      if (a.unschedule) { p.start_at = null; p.end_at = null; p.day_date = null; }
+      else if (a.date && !a.start) p.day_date = a.date;
       else if (a.start || a.end) {
         const dur = durationOf(cur) * 60000;
         const s0 = a.start ? localToUTC(a.start) : new Date(cur.start_at || Date.now());
@@ -347,7 +354,7 @@ const TOOLS: Tool[] = [
     run: async (a, env) => { await env.DB.batch([env.DB.prepare('DELETE FROM busy_rules WHERE id = ?').bind(a.rule_id), env.DB.prepare('DELETE FROM busy_exceptions WHERE rule_id = ?').bind(a.rule_id)]); return { deleted: a.rule_id }; } },
   { name: 'list_recurring_tasks', readOnly: true, description: 'Tâches récurrentes : chaque série (titre, projet, jours, heures, alertes). Leurs occurrences apparaissent comme des tâches normales dans le calendrier.', inputSchema: { type: 'object', properties: {} },
     run: async (_a, env) => { const all = await projects(env); return { recurring: ((await env.DB.prepare('SELECT * FROM task_series ORDER BY title').all()).results as any[]).map(s => ({ id: s.id, title: s.title, project: all.find(p => p.id === s.project_id)?.name || 'Général', frequency: s.freq, weekdays: s.weekdays || undefined, month_day: s.month_day ?? undefined, start: s.start_time || 'sans horaire', end: s.end_time || undefined, alert1_min: s.alert1_min, alert2_min: s.alert2_min })), weekdays_legend: '1 = lundi … 7 = dimanche' }; } },
-  { name: 'save_recurring_task', description: 'Crée ou modifie une tâche récurrente, chaque semaine (weekdays) ou chaque mois (frequency monthly + month_day, -1 = dernier jour du mois). Ex. Coiffeur, Perso, le jeudi 17:00–18:00, alerte 30 min avant ; ou Facturer X le dernier jour du mois, sans horaire. Sans start/end : l’occurrence va dans l’Inbox une semaine avant, avec l’échéance ce jour-là. C’est une vraie tâche avec un projet, créée automatiquement chaque semaine dans le calendrier ; chaque occurrence se clôture ou se supprime seule. Sans series_id : création. Une modification remplace les occurrences à venir non faites.',
+  { name: 'save_recurring_task', description: 'Crée ou modifie une tâche récurrente, chaque semaine (weekdays) ou chaque mois (frequency monthly + month_day, -1 = dernier jour du mois). Ex. Coiffeur, Perso, le jeudi 17:00–18:00, alerte 30 min avant ; ou Facturer X le dernier jour du mois, sans horaire. Sans start/end : chaque occurrence est une tâche pour la journée, sans heure. C’est une vraie tâche avec un projet, créée automatiquement chaque semaine dans le calendrier ; chaque occurrence se clôture ou se supprime seule. Sans series_id : création. Une modification remplace les occurrences à venir non faites.',
     inputSchema: { type: 'object', properties: { series_id: str('Id pour modifier.'), title: str('Titre.'), project: str('Nom du projet ou Général.'), notes: str('Notes recopiées dans chaque occurrence.'), frequency: { type: 'string', enum: ['weekly', 'monthly'] }, weekdays: str('Hebdomadaire : jours 1 à 7 séparés par des virgules (1 = lundi).'), month_day: int('Mensuel : jour du mois 1 à 31, ou -1 pour le dernier jour.'), start: str('HH:MM (omettre pour sans horaire).'), end: str('HH:MM'), alert1_min: { type: ['integer', 'null'], description: ALERT_DOC }, alert2_min: { type: ['integer', 'null'], description: ALERT_DOC }, from_task_id: str('Création : tâche planifiée existante qui devient la première occurrence.') } },
     run: async (a, env) => {
       const b: any = {};

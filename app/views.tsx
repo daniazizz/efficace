@@ -1,7 +1,7 @@
 // Écrans : connexion, Inbox, Planifier, Aujourd'hui, Réglages.
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Task, Busy, DAY_SHORT, addDays, startOfWeek, startOfDay, sameDay, weekLabel, busyFor, freeSlots, shortSlot, hoursOf, fmtDur, pc, COLORS, COLOR_NAMES, api, isoDay, longDate, ALERTS, alertLabel } from './lib';
+import { Task, Busy, DAY_SHORT, addDays, startOfWeek, startOfDay, sameDay, weekLabel, busyFor, freeSlots, shortSlot, hoursOf, fmtDur, pc, COLORS, COLOR_NAMES, api, isoDay, longDate, ALERTS, alertLabel, DAY_ALERTS, dayAlertLabel } from './lib';
 import { useStore, set, get, loadWeek, login, createTask, deleteTask, scheduleTask, goWeek, updateTask, saveProject, saveRule, deleteRule, saveSettings, logout, busyException, toast, fail } from './store';
 import { Icon, Logo, TaskTitle, TaskMeta, ProjectPicker, ProjectFilters, matchFilter, SwipeCard, useMedia, useNow } from './ui';
 import { Grid } from './grid';
@@ -59,7 +59,7 @@ export function QuickAdd({ compact = false, inputRef }: { compact?: boolean; inp
 }
 
 const unplannedList = (tasks: Record<string, Task>, filter: string) =>
-  Object.values(tasks).filter(t => !t.start_at && t.status !== 'done' && matchFilter(filter, t))
+  Object.values(tasks).filter(t => !t.start_at && !t.day_date && t.status !== 'done' && matchFilter(filter, t))
     .sort((a, b) => b.priority - a.priority || (a.due_date || '9999').localeCompare(b.due_date || '9999') || b.created_at.localeCompare(a.created_at));
 
 // INBOX
@@ -103,9 +103,9 @@ export function PlanDesktop({ onBusy }: { onBusy: (b: Busy) => void }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', flex: 1, minHeight: 0 }}>
       <aside aria-label="Tâches à planifier" style={{ flex: '1 1 300px', maxWidth: '100%', padding: '20px', background: over ? 'var(--accent-soft-2)' : 'var(--surface)', borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '14px', height: 'calc(100vh - 121px)', overflow: 'auto', position: 'sticky', top: '121px' }}
-        onDragOver={(e: DragEvent) => { const id = (window as any).__drag; if (id && get().tasks[id]?.start_at) { e.preventDefault(); setOver(true); } }}
+        onDragOver={(e: DragEvent) => { const id = (window as any).__drag; if (id && (get().tasks[id]?.start_at || get().tasks[id]?.day_date)) { e.preventDefault(); setOver(true); } }}
         onDragLeave={() => setOver(false)}
-        onDrop={(e: DragEvent) => { e.preventDefault(); setOver(false); const id = (window as any).__drag; if (id) updateTask(id, { start_at: null, end_at: null }); }}>
+        onDrop={(e: DragEvent) => { e.preventDefault(); setOver(false); const id = (window as any).__drag; if (id) updateTask(id, { start_at: null, end_at: null, day_date: null } as any); }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>À planifier</h1>
           <span style={{ fontSize: '12px', fontWeight: 600, background: 'var(--accent-soft)', color: 'var(--accent-strong)', padding: '2px 8px', borderRadius: '999px' }}>{list.length}</span>
@@ -383,6 +383,11 @@ function Notifications() {
       {pick('alert1_default', s.alert1Default, 'Alerte par défaut')}
       {pick('alert2_default', s.alert2Default, '2e alerte par défaut')}
     </div>
+    <label class="field">Tâches sans heure : alerte ce jour-là à
+      <select class="input" value={String(s.dayAlertDefault)} onChange={(e: any) => saveSettings({ day_alert_default: Number(e.target.value) })}>
+        {DAY_ALERTS.map(m => <option value={String(m)}>{dayAlertLabel(m)}</option>)}
+      </select>
+    </label>
     {isIOS() && !standalone() ? (
       <div class="banner">Sur iPhone, les notifications marchent seulement depuis l’app installée : ouvre Efficace depuis son icône sur l’écran d’accueil, puis reviens ici.</div>
     ) : !supported() ? (

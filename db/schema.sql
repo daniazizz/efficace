@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   alert2_min INTEGER,
   series_id TEXT,
   series_date TEXT,
+  day_date TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -104,3 +105,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_series ON tasks(series_id, series_da
 -- ALTER TABLE task_series ADD COLUMN freq TEXT NOT NULL DEFAULT 'weekly';
 -- ALTER TABLE task_series ADD COLUMN month_day INTEGER;
 -- start_time/end_time vides = sans horaire (Inbox avec échéance).
+-- Tâches pour la journée (sans heure) :
+-- ALTER TABLE tasks ADD COLUMN day_date TEXT;
+CREATE INDEX IF NOT EXISTS idx_tasks_day ON tasks(day_date);

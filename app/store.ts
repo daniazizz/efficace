@@ -1,6 +1,6 @@
 // État global minimal + actions avec mise à jour optimiste.
 import { useEffect, useState } from 'preact/hooks';
-import { api, Task, Project, Rule, Exc, Series, startOfWeek, addDays, ApiError } from './lib';
+import { api, Task, Project, Rule, Exc, Series, startOfWeek, addDays, isoDay, ApiError } from './lib';
 
 export type Toast = { text: string; undo?: () => void; error?: boolean } | null;
 export type State = {
@@ -17,7 +17,7 @@ export type State = {
   carriedBannerClosed: boolean;
   offline: boolean;
   closing: string | null;
-  alert1Default: number; alert2Default: number;
+  alert1Default: number; alert2Default: number; dayAlertDefault: number;
   ruleDialog: { rule?: Rule; weekday?: number; start?: string; end?: string } | null;
   series: Series[];
   seriesDialog: { series?: Series; task?: Task; weekday?: number; start?: string; end?: string } | null;
@@ -28,7 +28,7 @@ let state: State = {
   authed: null, projects: [], tasks: {}, rules: [], excs: [], gridStart: 5, gridEnd: 24,
   week: startOfWeek(new Date()), filter: 'all', selected: null, detail: null, toast: null,
   carriedBannerClosed: false, offline: !navigator.onLine, closing: null,
-  alert1Default: 15, alert2Default: -1, ruleDialog: null, addHere: null, series: [], seriesDialog: null,
+  alert1Default: 15, alert2Default: -1, dayAlertDefault: 600, ruleDialog: null, addHere: null, series: [], seriesDialog: null,
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -73,12 +73,12 @@ export async function loadAll() {
   try {
     const [projects, unplanned, rb, settings, series] = await Promise.all([
       api<Project[]>('/projects?archived=1'), api<Task[]>('/tasks?unplanned=1'),
-      api<{ rules: Rule[]; exceptions: Exc[] }>('/busy-rules'), api<{ grid_start: number; grid_end: number; alert1_default: number; alert2_default: number }>('/settings'),
+      api<{ rules: Rule[]; exceptions: Exc[] }>('/busy-rules'), api<{ grid_start: number; grid_end: number; alert1_default: number; alert2_default: number; day_alert_default: number }>('/settings'),
       api<Series[]>('/series'),
     ]);
     // Les tâches non planifiées font foi : on retire celles qui ne le sont plus.
-    set(s => { const t: Record<string, Task> = {}; Object.values(s.tasks).forEach(x => { if (x.start_at) t[x.id] = x; }); unplanned.forEach(x => (t[x.id] = x)); return { tasks: t }; });
-    set({ projects, series, rules: rb.rules, excs: rb.exceptions, gridStart: settings.grid_start, gridEnd: settings.grid_end, alert1Default: settings.alert1_default, alert2Default: settings.alert2_default });
+    set(s => { const t: Record<string, Task> = {}; Object.values(s.tasks).forEach(x => { if (x.start_at || x.day_date) t[x.id] = x; }); unplanned.forEach(x => (t[x.id] = x)); return { tasks: t }; });
+    set({ projects, series, rules: rb.rules, excs: rb.exceptions, gridStart: settings.grid_start, gridEnd: settings.grid_end, alert1Default: settings.alert1_default, alert2Default: settings.alert2_default, dayAlertDefault: settings.day_alert_default ?? 600 });
     await loadWeek(get().week);
     const today = startOfWeek(new Date());
     if (today.getTime() !== get().week.getTime()) await loadWeek(today);
@@ -87,7 +87,8 @@ export async function loadAll() {
 export async function loadWeek(ws: Date) {
   try {
     const list = await api<Task[]>(`/tasks?from=${encodeURIComponent(ws.toISOString())}&to=${encodeURIComponent(addDays(ws, 7).toISOString())}`);
-    set(s => { const t = { ...s.tasks }; Object.values(t).forEach(x => { if (x.start_at && new Date(x.start_at) >= ws && new Date(x.start_at) < addDays(ws, 7)) delete t[x.id]; }); list.forEach(x => (t[x.id] = x)); return { tasks: t }; });
+    const inWeek = (x: Task) => x.start_at ? new Date(x.start_at) >= ws && new Date(x.start_at) < addDays(ws, 7) : !!x.day_date && x.day_date >= isoDay(ws) && x.day_date < isoDay(addDays(ws, 7));
+    set(s => { const t = { ...s.tasks }; Object.values(t).forEach(x => { if (inWeek(x)) delete t[x.id]; }); list.forEach(x => (t[x.id] = x)); return { tasks: t }; });
   } catch (e) { fail(e); }
 }
 export function goWeek(ws: Date) { set({ week: ws }); loadWeek(ws); }
@@ -108,7 +109,8 @@ export async function updateTask(id: string, patch: Partial<Task>) {
   const prev = get().tasks[id];
   if (!prev || id.startsWith('tmp-')) return;
   const next: Task = { ...prev, ...patch };
-  if ('start_at' in patch && !('status' in patch)) next.status = patch.start_at ? (prev.status === 'todo' ? 'planned' : prev.status) : 'todo';
+  if (patch.day_date) { next.start_at = null; next.end_at = null; } else if (patch.start_at) next.day_date = null;
+  if (('start_at' in patch || 'day_date' in patch) && !('status' in patch)) next.status = next.start_at || next.day_date ? (prev.status === 'todo' ? 'planned' : prev.status) : 'todo';
   if (next.status === 'done') next.carried_over = 0;
   mergeTasks([next]);
   try { const row = await api<Task>(`/tasks/${id}`, { method: 'PATCH', body: patch }); mergeTasks([row]); return row; }
@@ -158,9 +160,10 @@ export async function deleteRule(id: string) { try { await api(`/busy-rules/${id
 export async function busyException(ruleId: string, body: any) {
   try { await api(`/busy-rules/${ruleId}/exceptions`, { method: 'POST', body }); await reloadBusy(); } catch (e) { fail(e); }
 }
-export async function saveSettings(patch: { grid_start?: number; grid_end?: number; alert1_default?: number; alert2_default?: number }) {
+export async function saveSettings(patch: { grid_start?: number; grid_end?: number; alert1_default?: number; alert2_default?: number; day_alert_default?: number }) {
   set({ ...(patch.grid_start !== undefined ? { gridStart: patch.grid_start } : {}), ...(patch.grid_end !== undefined ? { gridEnd: patch.grid_end } : {}),
-    ...(patch.alert1_default !== undefined ? { alert1Default: patch.alert1_default } : {}), ...(patch.alert2_default !== undefined ? { alert2Default: patch.alert2_default } : {}) });
+    ...(patch.alert1_default !== undefined ? { alert1Default: patch.alert1_default } : {}), ...(patch.alert2_default !== undefined ? { alert2Default: patch.alert2_default } : {}),
+    ...(patch.day_alert_default !== undefined ? { dayAlertDefault: patch.day_alert_default } : {}) });
   try { await api('/settings', { method: 'PATCH', body: patch }); } catch (e) { fail(e); }
 }
 export { fail };
