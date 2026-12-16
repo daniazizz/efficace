@@ -1,0 +1,148 @@
+// Panneaux : détail d'une tâche, choix de créneau, modification d'un créneau indisponible.
+import { h } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Task, Busy, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour } from './lib';
+import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException } from './store';
+import { Icon, ProjectPicker, useMedia } from './ui';
+
+function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
+  const desktop = useMedia('(min-width: 900px)');
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  const head = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, flex: 1 }}>{title}</h2>
+      <button type="button" class="btn btn-icon btn-ghost" aria-label="Fermer" onClick={onClose}><Icon name="x" /></button>
+    </div>
+  );
+  return (
+    <div class="overlay" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      {desktop ? <div class="panel" role="dialog" aria-label={title}>{head}{children}</div>
+        : <div class="sheet" role="dialog" aria-label={title}>{head}{children}</div>}
+    </div>
+  );
+}
+
+const ESTIMATES = [15, 30, 45, 60, 90, 120, 180, 240];
+
+export function TaskDetail({ id }: { id: string }) {
+  const s = useStore();
+  const t = s.tasks[id];
+  const [title, setTitle] = useState(t?.title || '');
+  const [notes, setNotes] = useState(t?.notes || '');
+  const timer = useRef<any>(null);
+  useEffect(() => { setTitle(t?.title || ''); setNotes(t?.notes || ''); }, [id]);
+  if (!t) return null;
+  const close = () => { flush(); set({ detail: null }); };
+  const later = (patch: Partial<Task>) => { clearTimeout(timer.current); timer.current = setTimeout(() => updateTask(id, patch), 1000); };
+  const flush = () => {
+    clearTimeout(timer.current);
+    const cur = get().tasks[id]; if (!cur) return;
+    const p: Partial<Task> = {};
+    if (title.trim() && title !== cur.title) p.title = title.trim();
+    if (notes !== cur.notes) p.notes = notes;
+    if (Object.keys(p).length) updateTask(id, p);
+  };
+  const st = t.start_at ? new Date(t.start_at) : null, en = t.end_at ? new Date(t.end_at) : null;
+  return (
+    <Shell title="Détail de la tâche" onClose={close}>
+      <label class="field">Titre
+        <input class="input" value={title} maxLength={200} onInput={(e: any) => { setTitle(e.target.value); if (e.target.value.trim()) later({ title: e.target.value.trim() }); }} />
+      </label>
+      <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Projet
+        <ProjectPicker value={t.project_id} onChange={(pid) => updateTask(id, { project_id: pid })} />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+        <label class="field">Durée estimée
+          <select class="input" value={String(t.estimate_min || '')} onChange={(e: any) => updateTask(id, { estimate_min: e.target.value ? Number(e.target.value) : null })}>
+            <option value="">Non estimée</option>
+            {ESTIMATES.map(m => <option value={String(m)}>{fmtDur(m)}</option>)}
+          </select>
+        </label>
+        <label class="field">Échéance
+          <span style={{ display: 'flex', gap: '6px' }}>
+            <input class="input" type="date" style={{ flex: 1 }} value={t.due_date || ''} onChange={(e: any) => updateTask(id, { due_date: e.target.value || null })} />
+            {t.due_date && <button type="button" class="btn btn-icon" aria-label="Effacer l’échéance" onClick={() => updateTask(id, { due_date: null })}><Icon name="x" /></button>}
+          </span>
+        </label>
+      </div>
+      <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px' }}>
+        <input type="checkbox" checked={!!t.priority} onChange={(e: any) => updateTask(id, { priority: e.target.checked ? 1 : 0 })} /> Priorité haute
+      </label>
+      <label class="field">Statut
+        <select class="input" value={t.status} onChange={(e: any) => updateTask(id, { status: e.target.value })}>
+          {!t.start_at && <option value="todo">À faire</option>}
+          {t.start_at && <option value="planned">Planifiée</option>}
+          <option value="in_progress">En cours</option>
+          <option value="done">Faite</option>
+        </select>
+      </label>
+      {st && en && (
+        <div class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
+          <Icon name="cal" /><span style={{ flex: 1 }}>{longDate(st)}, {hm(st)} – {hm(en)}</span>
+          <button type="button" class="btn" onClick={() => updateTask(id, { start_at: null, end_at: null })}>Retirer du calendrier</button>
+        </div>
+      )}
+      {!!t.carried_over && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
+          <span class="tag-carried">Non terminée</span>
+          <span class="muted" style={{ flex: 1 }}>{t.carried_over_at ? `revenue le ${new Date(t.carried_over_at).toLocaleDateString('fr-BE')}` : ''}</span>
+          <button type="button" class="btn btn-icon btn-ghost" aria-label="Retirer l’étiquette Non terminée" onClick={() => updateTask(id, { carried_over: 0 })}><Icon name="x" /></button>
+        </div>
+      )}
+      <label class="field" style={{ flex: 1 }}>Notes
+        <textarea class="input" rows={8} style={{ minHeight: '160px', flex: 1 }} placeholder="Ce qui est fait, ce qui reste, des liens…" value={notes}
+          onInput={(e: any) => { setNotes(e.target.value); later({ notes: e.target.value }); }} />
+      </label>
+      <button type="button" class="btn btn-danger" onClick={() => { flush(); deleteTask(id); }}><Icon name="trash" /> Supprimer la tâche</button>
+    </Shell>
+  );
+}
+
+// Choix d'un créneau (téléphone : swipe ou bouton Autre…)
+export function SlotSheet({ id, onClose }: { id: string; onClose: () => void }) {
+  const s = useStore();
+  const t = s.tasks[id];
+  const [day, setDay] = useState(isoDay(new Date()));
+  const [time, setTime] = useState('18:00');
+  if (!t) return null;
+  const min = t.estimate_min || 60;
+  const busy = busyFor(s.rules, s.excs, startOfDay(new Date()), 14);
+  const slots = freeSlots(min, busy, Object.values(s.tasks), s.gridStart, s.gridEnd, 3);
+  const pick = (d: Date) => { scheduleTask(id, d, true); onClose(); };
+  return (
+    <Shell title="Planifier" onClose={onClose}>
+      <div style={{ fontSize: '15px', fontWeight: 500 }}>{t.title} <span class="muted" style={{ fontSize: '13px' }}>· {fmtDur(min)}</span></div>
+      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Prochains créneaux libres</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+        {slots.length ? slots.map(d => <button type="button" class="slot" onClick={() => pick(d)}>{shortSlot(d)}</button>) : <span class="muted">Aucun créneau libre sur 14 jours.</span>}
+      </div>
+      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Autre…</div>
+      <div style={{ display: 'flex', gap: '8px' }}>
+        <input class="input" type="date" aria-label="Jour" value={day} onChange={(e: any) => setDay(e.target.value)} style={{ flex: 1 }} />
+        <input class="input" type="time" aria-label="Heure" step={900} value={time} onChange={(e: any) => setTime(e.target.value)} style={{ width: '110px' }} />
+      </div>
+      <button type="button" class="btn btn-primary" onClick={() => { const [y, m, d] = day.split('-').map(Number); const [hh, mi] = time.split(':').map(Number); pick(new Date(y, m - 1, d, hh, mi)); }}>Planifier à cette heure</button>
+    </Shell>
+  );
+}
+
+// Modifier un créneau indisponible pour un jour précis.
+export function BusyEditor({ b, onClose }: { b: Busy; onClose: () => void }) {
+  const [st, setSt] = useState(hm(b.start).padStart(5, '0'));
+  const [en, setEn] = useState(b.end.getHours() === 0 && b.end.getMinutes() === 0 ? '23:59' : hm(b.end).padStart(5, '0'));
+  const save = async () => { await busyException(b.rule.id, { date: b.date, kind: 'override', start_time: st, end_time: en }); onClose(); };
+  const [y, m, d] = b.date.split('-').map(Number);
+  return (
+    <Shell title={b.rule.label} onClose={onClose}>
+      <div class="muted" style={{ fontSize: '13px' }}>{longDate(new Date(y, m - 1, d))} · habituellement {b.rule.start_time} – {b.rule.end_time}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+        <label class="field">Début<input class="input" type="time" step={900} value={st} onChange={(e: any) => setSt(e.target.value)} /></label>
+        <label class="field">Fin<input class="input" type="time" step={900} value={en} onChange={(e: any) => setEn(e.target.value)} /></label>
+      </div>
+      <button type="button" class="btn btn-primary" onClick={save}>Enregistrer pour ce jour</button>
+      <button type="button" class="btn" onClick={async () => { await busyException(b.rule.id, { date: b.date, kind: 'skip' }); onClose(); }}>Supprimer ce jour (congé)</button>
+      {b.exception && <button type="button" class="btn" onClick={async () => { await busyException(b.rule.id, { date: b.date, kind: 'reset' }); onClose(); }}>Revenir aux heures habituelles</button>}
+      <button type="button" class="btn btn-ghost" onClick={() => { onClose(); history.pushState(null, '', '/settings'); dispatchEvent(new PopStateEvent('popstate')); }}>Modifier la règle dans Réglages</button>
+    </Shell>
+  );
+}

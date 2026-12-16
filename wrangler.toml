@@ -1,0 +1,8 @@
+name = "efficace"
+pages_build_output_dir = "dist"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "efficace"
+database_id = "da08724d-28cb-4939-aa12-765bd0f270a1"
