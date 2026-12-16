@@ -1,4 +1,5 @@
 // Efficace : API (Cloudflare Pages, mode _worker.js) sur D1.
+import { vapid, sendAll, validAlert } from './push';
 export interface Env { DB: D1Database }
 type D1Database = any;
 
@@ -90,7 +91,7 @@ export async function carryOver(env: Env) {
     WHERE start_at IS NOT NULL AND end_at < ? AND status != 'done' AND deleted_at IS NULL`).bind(t, t, cutoff).run();
 }
 
-const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min'];
+const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min', 'alert1_min', 'alert2_min'];
 const STATUSES = ['todo', 'planned', 'in_progress', 'done'];
 export const COLORS = ['orange', 'blue', 'green', 'violet', 'pink', 'teal'];
 
@@ -104,6 +105,7 @@ export function cleanTask(input: any, partial: boolean) {
   if ('notes' in out && (typeof out.notes !== 'string' || out.notes.length > 10000)) throw new Error('Notes trop longues.');
   if ('status' in out && !STATUSES.includes(out.status)) throw new Error('Statut inconnu.');
   if ('actual_min' in out && out.actual_min !== null && !(Number.isInteger(out.actual_min) && out.actual_min >= 0 && out.actual_min <= 24 * 60)) throw new Error('Temps passé invalide.');
+  for (const k of ['alert1_min', 'alert2_min']) if (k in out && !validAlert(out[k])) throw new Error('Alerte invalide.');
   if ('start_at' in out || 'end_at' in out) {
     const s = out.start_at ?? null, e = out.end_at ?? null;
     if ((s === null) !== (e === null)) throw new Error('Début et fin vont ensemble.');
@@ -159,7 +161,8 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
 
   // Réglages d’affichage
   if (p === '/settings' && m === 'GET') {
-    return json({ grid_start: Number((await getSetting(env, 'grid_start')) || 5), grid_end: Number((await getSetting(env, 'grid_end')) || 24) });
+    return json({ grid_start: Number((await getSetting(env, 'grid_start')) || 5), grid_end: Number((await getSetting(env, 'grid_end')) || 24),
+      alert1_default: Number((await getSetting(env, 'alert1_default')) ?? 15), alert2_default: Number((await getSetting(env, 'alert2_default')) ?? -1) });
   }
   if (p === '/settings' && m === 'PATCH') {
     const b = await body();
@@ -167,7 +170,32 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       const n = Number(b[k]); if (!(n >= 0 && n <= 24)) return err('invalid', 'Heure invalide.');
       await setSetting(env, k, String(n));
     }
+    for (const k of ['alert1_default', 'alert2_default']) if (k in b) {
+      if (!validAlert(b[k]) || b[k] === null) return err('invalid', 'Alerte invalide.');
+      await setSetting(env, k, String(b[k]));
+    }
     return json({ ok: true });
+  }
+
+  // Notifications push
+  if (p === '/push/key' && m === 'GET') return json({ key: (await vapid(env)).pub });
+  if (p === '/push/subscribe' && m === 'POST') {
+    const b = await body(); const ep = String(b.endpoint || '');
+    let u: URL; try { u = new URL(ep); } catch { return err('invalid', 'Abonnement invalide.'); }
+    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+    if ((u.protocol !== 'https:' && !(local && u.protocol === 'http:')) || !b.keys?.p256dh || !b.keys?.auth) return err('invalid', 'Abonnement invalide.');
+    await env.DB.prepare('INSERT INTO push_subs (endpoint, p256dh, auth, ua, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth')
+      .bind(ep, b.keys.p256dh, b.keys.auth, String(req.headers.get('user-agent') || '').slice(0, 200), now()).run();
+    await setSetting(env, 'app_origin', url.origin);
+    return json({ ok: true });
+  }
+  if (p === '/push/unsubscribe' && m === 'POST') {
+    const b = await body(); await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ?').bind(String(b.endpoint || '')).run();
+    return json({ ok: true });
+  }
+  if (p === '/push/test' && m === 'POST') {
+    const n = await sendAll(env, { title: 'Efficace', body: 'Les notifications fonctionnent.', tag: 'test', url: '/today' });
+    return json({ sent: n });
   }
 
   // Projets
@@ -263,12 +291,13 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     if (!String(b.label || '').trim()) return 'Nom obligatoire.';
     if (!/^[1-7](,[1-7])*$/.test(String(b.weekdays || ''))) return 'Jours invalides.';
     if (!hm.test(b.start_time) || !(hm.test(b.end_time) || b.end_time === '24:00') || b.end_time <= b.start_time) return 'Heures invalides.';
+    if (b.alert_min !== undefined && !validAlert(b.alert_min)) return 'Alerte invalide.';
     return null;
   };
   if (p === '/busy-rules' && m === 'POST') {
     const b = await body(); const e = validRule(b); if (e) return err('invalid', e);
     const id = uid();
-    await env.DB.prepare('INSERT INTO busy_rules (id, label, weekdays, start_time, end_time) VALUES (?, ?, ?, ?, ?)').bind(id, b.label.trim(), b.weekdays, b.start_time, b.end_time).run();
+    await env.DB.prepare('INSERT INTO busy_rules (id, label, weekdays, start_time, end_time, alert_min) VALUES (?, ?, ?, ?, ?, ?)').bind(id, b.label.trim(), b.weekdays, b.start_time, b.end_time, b.alert_min ?? null).run();
     return json({ id, ...b }, 201);
   }
   mm = p.match(/^\/busy-rules\/([\w-]+)$/);
@@ -276,7 +305,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     const cur: any = await env.DB.prepare('SELECT * FROM busy_rules WHERE id = ?').bind(mm[1]).first();
     if (!cur) return err('not_found', 'Règle introuvable.', 404);
     const b = { ...cur, ...(await body()) }; const e = validRule(b); if (e) return err('invalid', e);
-    await env.DB.prepare('UPDATE busy_rules SET label = ?, weekdays = ?, start_time = ?, end_time = ? WHERE id = ?').bind(b.label.trim(), b.weekdays, b.start_time, b.end_time, mm[1]).run();
+    await env.DB.prepare('UPDATE busy_rules SET label = ?, weekdays = ?, start_time = ?, end_time = ?, alert_min = ? WHERE id = ?').bind(b.label.trim(), b.weekdays, b.start_time, b.end_time, b.alert_min ?? null, mm[1]).run();
     return json(b);
   }
   if (mm && m === 'DELETE') {

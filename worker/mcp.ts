@@ -33,8 +33,8 @@ export function utcToLocal(iso: string | null) {
   const p = parts(new Date(iso));
   return `${p.y}-${pad(p.mo)}-${pad(p.d)} ${pad(p.h)}:${pad(p.mi)}`;
 }
-const todayLocal = () => { const p = parts(new Date()); return `${p.y}-${pad(p.mo)}-${pad(p.d)}`; };
-const addDaysLocal = (day: string, n: number) => { const [y, m, d] = day.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
+export const todayLocal = () => { const p = parts(new Date()); return `${p.y}-${pad(p.mo)}-${pad(p.d)}`; };
+export const addDaysLocal = (day: string, n: number) => { const [y, m, d] = day.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
 const mondayOf = (day: string) => { const [y, m, d] = day.split('-').map(Number); const w = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; return addDaysLocal(day, -w); };
 
 // ---------- OAuth ----------
@@ -171,6 +171,7 @@ async function view(env: Env, t: any) {
     id: t.id, title: t.title, project: all.find(x => x.id === t.project_id)?.name || 'Général', status: t.status,
     start: utcToLocal(t.start_at), end: utcToLocal(t.end_at), estimate_min: t.estimate_min, actual_min: t.actual_min ?? null,
     due_date: t.due_date, priority: t.priority ? 'haute' : 'normale', unfinished_tag: !!t.carried_over, notes: t.notes || '',
+    alerts: { first: t.alert1_min ?? 'défaut', second: t.alert2_min ?? 'défaut' },
     ...(t.deleted_at ? { deleted_at: utcToLocal(t.deleted_at) } : {}),
   };
 }
@@ -195,7 +196,7 @@ async function patchTask(env: Env, id: string, patch: any) {
 async function tasksBetween(env: Env, fromDay: string, toDayExcl: string) {
   return (await env.DB.prepare('SELECT * FROM tasks WHERE start_at IS NOT NULL AND start_at < ? AND end_at > ? AND deleted_at IS NULL ORDER BY start_at').bind(localToUTC(toDayExcl).toISOString(), localToUTC(fromDay).toISOString()).all()).results as any[];
 }
-async function busyBetween(env: Env, fromDay: string, days: number) {
+export async function busyBetween(env: Env, fromDay: string, days: number) {
   const rules = (await env.DB.prepare('SELECT * FROM busy_rules').all()).results as any[];
   const exc = (await env.DB.prepare('SELECT * FROM busy_exceptions').all()).results as any[];
   const out: any[] = [];
@@ -213,6 +214,7 @@ async function busyBetween(env: Env, fromDay: string, days: number) {
 }
 function durationOf(t: any) { return t.start_at && t.end_at ? Math.round((new Date(t.end_at).getTime() - new Date(t.start_at).getTime()) / 60000) : (t.estimate_min || 60); }
 
+const ALERT_DOC = 'Alerte push : minutes avant le début (0 = au début, 1440 = la veille), -1 = aucune, null = réglage par défaut.';
 const TOOLS: Tool[] = [
   { name: 'get_overview', readOnly: true, description: 'Vue d’ensemble d’une journée (aujourd’hui par défaut) : tâches planifiées heure par heure, créneaux indisponibles, nombre de tâches dans l’Inbox et tâches non terminées revenues.',
     inputSchema: { type: 'object', properties: { date: str('Jour AAAA-MM-JJ (par défaut aujourd’hui).') } },
@@ -239,10 +241,10 @@ const TOOLS: Tool[] = [
       return { count: rows.length, tasks: await views(env, rows) };
     } },
   { name: 'create_task', description: 'Crée une tâche. Sans start, elle va dans l’Inbox. Avec start (et end ou duration_min), elle est planifiée dans le calendrier.',
-    inputSchema: { type: 'object', properties: { title: str('Titre.'), project: str('Nom du projet (CAWO, EasyPermits, Perso…) ou Général.'), notes: str('Texte libre.'), estimate_min: int('Durée estimée en minutes (multiple de 15).'), due_date: str('Échéance AAAA-MM-JJ.'), priority: { type: 'string', enum: ['normale', 'haute'] }, start: str('Début. ' + WHEN), end: str('Fin. ' + WHEN), duration_min: int('Durée si end absent (par défaut estimate_min, sinon 60).') }, required: ['title'] },
+    inputSchema: { type: 'object', properties: { title: str('Titre.'), project: str('Nom du projet (CAWO, EasyPermits, Perso…) ou Général.'), notes: str('Texte libre.'), estimate_min: int('Durée estimée en minutes (multiple de 15).'), due_date: str('Échéance AAAA-MM-JJ.'), priority: { type: 'string', enum: ['normale', 'haute'] }, start: str('Début. ' + WHEN), end: str('Fin. ' + WHEN), duration_min: int('Durée si end absent (par défaut estimate_min, sinon 60).'), alert1_min: { type: ['integer', 'null'], description: ALERT_DOC }, alert2_min: { type: ['integer', 'null'], description: ALERT_DOC } }, required: ['title'] },
     run: async (a, env) => {
       const pid = await resolveProject(env, a.project);
-      const f: any = { title: a.title, notes: a.notes || '', project_id: pid ?? null, estimate_min: a.estimate_min ?? null, due_date: a.due_date ?? null, priority: a.priority === 'haute' ? 1 : 0 };
+      const f: any = { title: a.title, notes: a.notes || '', project_id: pid ?? null, estimate_min: a.estimate_min ?? null, due_date: a.due_date ?? null, priority: a.priority === 'haute' ? 1 : 0, alert1_min: a.alert1_min ?? null, alert2_min: a.alert2_min ?? null };
       if (a.start) { const s0 = localToUTC(a.start); const e0 = a.end ? localToUTC(a.end) : new Date(s0.getTime() + (a.duration_min || a.estimate_min || 60) * 60000); f.start_at = s0.toISOString(); f.end_at = e0.toISOString(); }
       const t = cleanTask(f, false);
       const row: any = { id: uid(), notes: '', project_id: null, status: t.start_at ? 'planned' : 'todo', estimate_min: null, due_date: null, start_at: null, end_at: null, priority: 0, done_at: null, position: 0, carried_over: 0, carried_over_at: null, created_at: now(), updated_at: now(), ...t };
@@ -251,10 +253,10 @@ const TOOLS: Tool[] = [
       return { created: await view(env, row) };
     } },
   { name: 'update_task', description: 'Modifie une tâche : titre, projet, notes, durée estimée, échéance, priorité, statut (todo, planned, in_progress, done), créneau (start/end) ou retrait de l’étiquette Non terminée. Pour retirer du calendrier : unschedule=true.',
-    inputSchema: { type: 'object', properties: { id: str('Identifiant de la tâche.'), title: str(''), project: str('Nom du projet ou Général.'), notes: str('Remplace les notes.'), append_notes: str('Ajoute ce texte à la fin des notes.'), estimate_min: int('Minutes.'), due_date: { type: ['string', 'null'], description: 'AAAA-MM-JJ, ou null pour effacer.' }, priority: { type: 'string', enum: ['normale', 'haute'] }, status: { type: 'string', enum: ['todo', 'planned', 'in_progress', 'done'] }, start: str('Nouveau début. ' + WHEN), end: str('Nouvelle fin. ' + WHEN), unschedule: { type: 'boolean' }, clear_unfinished_tag: { type: 'boolean' } }, required: ['id'] },
+    inputSchema: { type: 'object', properties: { id: str('Identifiant de la tâche.'), title: str(''), project: str('Nom du projet ou Général.'), notes: str('Remplace les notes.'), append_notes: str('Ajoute ce texte à la fin des notes.'), estimate_min: int('Minutes.'), due_date: { type: ['string', 'null'], description: 'AAAA-MM-JJ, ou null pour effacer.' }, priority: { type: 'string', enum: ['normale', 'haute'] }, status: { type: 'string', enum: ['todo', 'planned', 'in_progress', 'done'] }, start: str('Nouveau début. ' + WHEN), end: str('Nouvelle fin. ' + WHEN), unschedule: { type: 'boolean' }, clear_unfinished_tag: { type: 'boolean' }, alert1_min: { type: ['integer', 'null'], description: ALERT_DOC }, alert2_min: { type: ['integer', 'null'], description: ALERT_DOC } }, required: ['id'] },
     run: async (a, env) => {
       const cur = await getTask(env, a.id); const p: any = {};
-      for (const k of ['title', 'notes', 'estimate_min', 'due_date', 'status']) if (a[k] !== undefined) p[k] = a[k];
+      for (const k of ['title', 'notes', 'estimate_min', 'due_date', 'status', 'alert1_min', 'alert2_min']) if (a[k] !== undefined) p[k] = a[k];
       if (a.append_notes) p.notes = (cur.notes ? cur.notes + '\n' : '') + a.append_notes;
       if (a.project !== undefined) p.project_id = await resolveProject(env, a.project);
       if (a.priority) p.priority = a.priority === 'haute' ? 1 : 0;
@@ -313,9 +315,9 @@ const TOOLS: Tool[] = [
       if (sets.length) await env.DB.prepare(`UPDATE projects SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`).bind(...vals, now(), id).run();
       return { updated: (await projects(env)).find(p => p.id === id) };
     } },
-  { name: 'list_unavailable', readOnly: true, description: 'Créneaux indisponibles (travail…) : règles habituelles et occurrences calculées sur une période.',
+  { name: 'list_unavailable', readOnly: true, description: 'Créneaux indisponibles et événements récurrents (travail, coiffeur, sport…) : règles habituelles et occurrences calculées sur une période.',
     inputSchema: { type: 'object', properties: { from: str('Jour AAAA-MM-JJ (par défaut aujourd’hui).'), days: int('Nombre de jours (par défaut 7).') } },
-    run: async (a, env) => ({ rules: (await env.DB.prepare('SELECT id, label, weekdays, start_time, end_time FROM busy_rules').all()).results, occurrences: await busyBetween(env, a.from || todayLocal(), a.days || 7), weekdays_legend: '1 = lundi … 7 = dimanche' }) },
+    run: async (a, env) => ({ rules: (await env.DB.prepare('SELECT id, label, weekdays, start_time, end_time, alert_min FROM busy_rules').all()).results, occurrences: await busyBetween(env, a.from || todayLocal(), a.days || 7), weekdays_legend: '1 = lundi … 7 = dimanche' }) },
   { name: 'set_unavailable_day', description: 'Modifie un créneau indisponible pour un seul jour : nouvelles heures (start/end HH:MM), suppression ce jour-là (skip, ex. congé), ou retour aux heures habituelles (reset).',
     inputSchema: { type: 'object', properties: { rule_id: str('Id de la règle (voir list_unavailable).'), date: str('Jour AAAA-MM-JJ.'), action: { type: 'string', enum: ['override', 'skip', 'reset'] }, start: str('HH:MM pour override.'), end: str('HH:MM pour override.') }, required: ['rule_id', 'date', 'action'] },
     run: async (a, env) => {
@@ -326,16 +328,17 @@ const TOOLS: Tool[] = [
       }
       return { day: (await busyBetween(env, a.date, 1)).filter(b => b.rule_id === a.rule_id) };
     } },
-  { name: 'save_unavailable_rule', description: 'Crée ou modifie une règle de créneau indisponible récurrent (ex. Travail du lundi au vendredi 9:00–17:00). Sans rule_id : création.',
-    inputSchema: { type: 'object', properties: { rule_id: str('Id pour modifier.'), label: str('Nom.'), weekdays: str('Jours 1 à 7 séparés par des virgules (1 = lundi).'), start: str('HH:MM'), end: str('HH:MM') } },
+  { name: 'save_unavailable_rule', description: 'Crée ou modifie un événement récurrent chaque semaine qui bloque l’agenda (ex. Travail du lundi au vendredi 9:00–17:00, Coiffeur le jeudi 17:00–18:00). Sans rule_id : création.',
+    inputSchema: { type: 'object', properties: { rule_id: str('Id pour modifier.'), label: str('Nom.'), weekdays: str('Jours 1 à 7 séparés par des virgules (1 = lundi).'), start: str('HH:MM'), end: str('HH:MM'), alert_min: { type: ['integer', 'null'], description: 'Alerte push : minutes avant le début, null ou -1 = aucune.' } } },
     run: async (a, env) => {
       if (a.rule_id) {
         const cur: any = await env.DB.prepare('SELECT * FROM busy_rules WHERE id = ?').bind(a.rule_id).first(); if (!cur) throw new Error('Règle introuvable.');
-        await env.DB.prepare('UPDATE busy_rules SET label = ?, weekdays = ?, start_time = ?, end_time = ? WHERE id = ?').bind(a.label ?? cur.label, a.weekdays ?? cur.weekdays, a.start ?? cur.start_time, a.end ?? cur.end_time, a.rule_id).run();
+        await env.DB.prepare('UPDATE busy_rules SET label = ?, weekdays = ?, start_time = ?, end_time = ?, alert_min = ? WHERE id = ?').bind(a.label ?? cur.label, a.weekdays ?? cur.weekdays, a.start ?? cur.start_time, a.end ?? cur.end_time, a.alert_min !== undefined ? a.alert_min : cur.alert_min, a.rule_id).run();
         return { updated: a.rule_id };
       }
       if (!a.label || !a.weekdays || !a.start || !a.end) throw new Error('label, weekdays, start et end requis.');
-      const id = uid(); await env.DB.prepare('INSERT INTO busy_rules (id, label, weekdays, start_time, end_time) VALUES (?, ?, ?, ?, ?)').bind(id, a.label, a.weekdays, a.start, a.end).run();
+      if (!/^[1-7](,[1-7])*$/.test(a.weekdays) || !(a.end > a.start)) throw new Error('Jours ou heures invalides.');
+      const id = uid(); await env.DB.prepare('INSERT INTO busy_rules (id, label, weekdays, start_time, end_time, alert_min) VALUES (?, ?, ?, ?, ?, ?)').bind(id, a.label, a.weekdays, a.start, a.end, a.alert_min ?? null).run();
       return { created: id };
     } },
   { name: 'delete_unavailable_rule', destructive: true, description: 'Supprime une règle de créneau indisponible.', inputSchema: { type: 'object', properties: { rule_id: str('Id.') }, required: ['rule_id'] },

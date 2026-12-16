@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   carried_over_at TEXT,
   actual_min INTEGER,
   deleted_at TEXT,
+  alert1_min INTEGER,
+  alert2_min INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -45,7 +47,8 @@ CREATE TABLE IF NOT EXISTS busy_rules (
   start_time TEXT NOT NULL,
   end_time TEXT NOT NULL,
   valid_from TEXT,
-  valid_until TEXT
+  valid_until TEXT,
+  alert_min INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS busy_exceptions (
@@ -83,3 +86,10 @@ CREATE INDEX IF NOT EXISTS idx_tasks_done ON tasks(status, done_at);
 CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, name TEXT, redirect_uris TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS oauth_codes (code TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS oauth_tokens (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, client_id TEXT NOT NULL, expires INTEGER NOT NULL, created_at TEXT NOT NULL);
+
+-- Migration notifications et événements récurrents (décembre 2026) :
+-- ALTER TABLE tasks ADD COLUMN alert1_min INTEGER;
+-- ALTER TABLE tasks ADD COLUMN alert2_min INTEGER;
+-- ALTER TABLE busy_rules ADD COLUMN alert_min INTEGER;
+CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS push_sent (item TEXT NOT NULL, slot INTEGER NOT NULL, start_at TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (item, slot, start_at));

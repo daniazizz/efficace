@@ -17,12 +17,16 @@ export type State = {
   carriedBannerClosed: boolean;
   offline: boolean;
   closing: string | null;
+  alert1Default: number; alert2Default: number;
+  ruleDialog: { rule?: Rule; weekday?: number; start?: string; end?: string } | null;
+  addHere: string | null; // début (ISO) d'un créneau vide touché dans la grille
 };
 
 let state: State = {
   authed: null, projects: [], tasks: {}, rules: [], excs: [], gridStart: 5, gridEnd: 24,
   week: startOfWeek(new Date()), filter: 'all', selected: null, detail: null, toast: null,
   carriedBannerClosed: false, offline: !navigator.onLine, closing: null,
+  alert1Default: 15, alert2Default: -1, ruleDialog: null, addHere: null,
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -67,11 +71,11 @@ export async function loadAll() {
   try {
     const [projects, unplanned, rb, settings] = await Promise.all([
       api<Project[]>('/projects?archived=1'), api<Task[]>('/tasks?unplanned=1'),
-      api<{ rules: Rule[]; exceptions: Exc[] }>('/busy-rules'), api<{ grid_start: number; grid_end: number }>('/settings'),
+      api<{ rules: Rule[]; exceptions: Exc[] }>('/busy-rules'), api<{ grid_start: number; grid_end: number; alert1_default: number; alert2_default: number }>('/settings'),
     ]);
     // Les tâches non planifiées font foi : on retire celles qui ne le sont plus.
     set(s => { const t: Record<string, Task> = {}; Object.values(s.tasks).forEach(x => { if (x.start_at) t[x.id] = x; }); unplanned.forEach(x => (t[x.id] = x)); return { tasks: t }; });
-    set({ projects, rules: rb.rules, excs: rb.exceptions, gridStart: settings.grid_start, gridEnd: settings.grid_end });
+    set({ projects, rules: rb.rules, excs: rb.exceptions, gridStart: settings.grid_start, gridEnd: settings.grid_end, alert1Default: settings.alert1_default, alert2Default: settings.alert2_default });
     await loadWeek(get().week);
     const today = startOfWeek(new Date());
     if (today.getTime() !== get().week.getTime()) await loadWeek(today);
@@ -151,8 +155,9 @@ export async function deleteRule(id: string) { try { await api(`/busy-rules/${id
 export async function busyException(ruleId: string, body: any) {
   try { await api(`/busy-rules/${ruleId}/exceptions`, { method: 'POST', body }); await reloadBusy(); } catch (e) { fail(e); }
 }
-export async function saveSettings(patch: { grid_start?: number; grid_end?: number }) {
-  set({ ...(patch.grid_start !== undefined ? { gridStart: patch.grid_start } : {}), ...(patch.grid_end !== undefined ? { gridEnd: patch.grid_end } : {}) });
+export async function saveSettings(patch: { grid_start?: number; grid_end?: number; alert1_default?: number; alert2_default?: number }) {
+  set({ ...(patch.grid_start !== undefined ? { gridStart: patch.grid_start } : {}), ...(patch.grid_end !== undefined ? { gridEnd: patch.grid_end } : {}),
+    ...(patch.alert1_default !== undefined ? { alert1Default: patch.alert1_default } : {}), ...(patch.alert2_default !== undefined ? { alert2Default: patch.alert2_default } : {}) });
   try { await api('/settings', { method: 'PATCH', body: patch }); } catch (e) { fail(e); }
 }
 export { fail };

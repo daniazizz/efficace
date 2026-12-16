@@ -1,11 +1,12 @@
 // Écrans : connexion, Inbox, Planifier, Aujourd'hui, Réglages.
 import { h } from 'preact';
-import { useRef, useState } from 'preact/hooks';
-import { Task, Busy, DAY_SHORT, addDays, startOfWeek, startOfDay, sameDay, weekLabel, busyFor, freeSlots, shortSlot, hoursOf, fmtDur, pc, COLORS, COLOR_NAMES, api, isoDay, longDate } from './lib';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Task, Busy, DAY_SHORT, addDays, startOfWeek, startOfDay, sameDay, weekLabel, busyFor, freeSlots, shortSlot, hoursOf, fmtDur, pc, COLORS, COLOR_NAMES, api, isoDay, longDate, ALERTS, alertLabel } from './lib';
 import { useStore, set, get, loadWeek, login, createTask, deleteTask, scheduleTask, goWeek, updateTask, saveProject, saveRule, deleteRule, saveSettings, logout, busyException, toast, fail } from './store';
 import { Icon, Logo, TaskTitle, TaskMeta, ProjectPicker, ProjectFilters, matchFilter, SwipeCard, useMedia, useNow } from './ui';
 import { Grid } from './grid';
 import { SlotSheet, BusyEditor } from './panels';
+import { supported, standalone, isIOS, currentSub, enablePush, disablePush } from './push';
 
 export function Login() {
   const [pw, setPw] = useState('');
@@ -275,10 +276,12 @@ export function Settings({ theme, setTheme }: { theme: string; setTheme: (t: str
         </div>
       </>)}
 
-      {section('Créneaux indisponibles', <>
-        <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Les heures habituelles. Pour un jour précis, touche le bloc gris dans le calendrier.</p>
+      {section('Notifications', <Notifications />)}
+
+      {section('Événements récurrents', <>
+        <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Ce qui revient chaque semaine et bloque l’agenda : travail, coiffeur, sport… Pour un jour précis, touche le bloc gris dans le calendrier.</p>
         {s.rules.map(r => <RuleEditor key={r.id} r={r} />)}
-        <button type="button" class="btn" onClick={() => saveRule(null, { label: 'Nouveau créneau', weekdays: '1,2,3,4,5', start_time: '12:00', end_time: '13:00' })}><Icon name="plus" /> Ajouter un créneau</button>
+        <button type="button" class="btn" onClick={() => set({ ruleDialog: {} })}><Icon name="plus" /> Ajouter un événement récurrent</button>
         {skipped.length > 0 && <>
           <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Jours modifiés à venir</div>
           {skipped.map(e => {
@@ -339,6 +342,46 @@ function RuleEditor({ r }: { r: any }) {
         <label class="field">Début<input class="input" type="time" step={900} value={r.start_time} onChange={(e: any) => saveRule(r.id, { start_time: e.target.value })} /></label>
         <label class="field">Fin<input class="input" type="time" step={900} value={r.end_time} onChange={(e: any) => saveRule(r.id, { end_time: e.target.value })} /></label>
       </div>
+      <label class="field">Alerte
+        <select class="input" value={String(r.alert_min ?? -1)} onChange={(e: any) => { const v = Number(e.target.value); saveRule(r.id, { alert_min: v < 0 ? null : v }); }}>
+          {ALERTS.map(m => <option value={String(m)}>{alertLabel(m)}</option>)}
+        </select>
+      </label>
     </div>
   );
+}
+
+function Notifications() {
+  const s = useStore();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { currentSub().then(x => setOn(!!x)).catch(() => setOn(false)); }, []);
+  const run = async (f: () => Promise<any>, ok: string) => { setBusy(true); try { await f(); toast({ text: ok }); } catch (e: any) { fail(e); } finally { setBusy(false); } };
+  const pick = (k: 'alert1_default' | 'alert2_default', v: number, label: string) => (
+    <label class="field">{label}
+      <select class="input" value={String(v)} onChange={(e: any) => saveSettings({ [k]: Number(e.target.value) })}>
+        {ALERTS.map(m => <option value={String(m)}>{alertLabel(m)}</option>)}
+      </select>
+    </label>
+  );
+  return <>
+    <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Une alerte sur le téléphone avant chaque tâche planifiée, comme les événements du calendrier. Chaque tâche peut avoir ses propres alertes dans son détail.</p>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+      {pick('alert1_default', s.alert1Default, 'Alerte par défaut')}
+      {pick('alert2_default', s.alert2Default, '2e alerte par défaut')}
+    </div>
+    {isIOS() && !standalone() ? (
+      <div class="banner">Sur iPhone, les notifications marchent seulement depuis l’app installée : ouvre Efficace depuis son icône sur l’écran d’accueil, puis reviens ici.</div>
+    ) : !supported() ? (
+      <div class="banner">Cet appareil ou ce navigateur ne gère pas les notifications push.</div>
+    ) : (
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <span style={{ fontSize: '14px', flex: '1 1 160px' }}>{on === null ? '…' : on ? 'Activées sur cet appareil' : 'Pas activées sur cet appareil'}</span>
+        {on ? <>
+          <button type="button" class="btn" disabled={busy} onClick={() => run(() => api('/push/test', { method: 'POST' }), 'Notification de test envoyée.')}>Envoyer un test</button>
+          <button type="button" class="btn" disabled={busy} onClick={() => run(async () => { await disablePush(); setOn(false); }, 'Notifications désactivées sur cet appareil.')}>Désactiver</button>
+        </> : <button type="button" class="btn btn-primary" disabled={busy || on === null} onClick={() => run(async () => { await enablePush(); setOn(true); }, 'Notifications activées.')}>Activer sur cet appareil</button>}
+      </div>
+    )}
+  </>;
 }

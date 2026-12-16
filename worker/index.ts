@@ -1,6 +1,7 @@
 // Point d'entrée : API sous /api, sinon les fichiers de l'app (embarqués au build).
 import { handleApi, Env } from './api';
 import { handleOAuth, handleMcp } from './mcp';
+import { runAlerts } from './push';
 // @ts-ignore généré par scripts/build.mjs
 import { ASSETS } from './assets.generated';
 
@@ -25,5 +26,8 @@ export default {
     const body = a.b64 ? Uint8Array.from(atob(a.body), c => c.charCodeAt(0)) : a.body;
     const cache = path === '/index.html' || path === '/sw.js' || path === '/manifest.webmanifest' ? 'no-cache' : 'public, max-age=86400';
     return new Response(body, { headers: { 'content-type': a.type, 'cache-control': cache, ...SECURITY } });
+  },
+  async scheduled(_ev: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    ctx.waitUntil(runAlerts(env).catch(e => console.log('alerts', e?.message)));
   },
 };

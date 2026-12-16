@@ -62,7 +62,7 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
       const st = atHour(dayList[i], hh);
       updateTask(sel, { start_at: st.toISOString(), end_at: new Date(st.getTime() + (t.estimate_min || 60) * 60000).toISOString() });
       set({ selected: null });
-    }
+    } else if (touch) set({ addHere: atHour(dayList[i], hh).toISOString() });
   };
   const dblCell = async (i: number, hh: number) => {
     if (mode !== 'plan') return;

@@ -2,11 +2,11 @@
 export type Task = {
   id: string; title: string; notes: string; project_id: string | null; status: 'todo' | 'planned' | 'in_progress' | 'done';
   estimate_min: number | null; due_date: string | null; start_at: string | null; end_at: string | null;
-  priority: number; done_at: string | null; position: number; carried_over: number; carried_over_at: string | null; actual_min?: number | null;
+  priority: number; done_at: string | null; position: number; carried_over: number; carried_over_at: string | null; actual_min?: number | null; alert1_min?: number | null; alert2_min?: number | null;
   created_at: string; updated_at: string;
 };
 export type Project = { id: string; name: string; color: string; position: number; archived_at: string | null };
-export type Rule = { id: string; label: string; weekdays: string; start_time: string; end_time: string };
+export type Rule = { id: string; label: string; weekdays: string; start_time: string; end_time: string; alert_min?: number | null };
 export type Exc = { id: string; rule_id: string; date: string; kind: 'skip' | 'override'; start_time: string | null; end_time: string | null };
 export type Busy = { rule: Rule; date: string; start: Date; end: Date; exception: boolean };
 
@@ -118,3 +118,7 @@ export function lanes<T extends { s: number; e: number }>(items: T[]): (T & { la
   if (group.length) flush();
   return out;
 }
+
+// Alertes push : minutes avant le début ; -1 = aucune.
+export const ALERTS = [-1, 0, 5, 10, 15, 30, 60, 120, 1440];
+export const alertLabel = (m: number) => m < 0 ? 'Aucune' : m === 0 ? 'Au début' : m === 1440 ? 'La veille (1 jour avant)' : m >= 60 ? `${m / 60} h avant` : `${m} min avant`;

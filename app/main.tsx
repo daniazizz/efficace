@@ -6,7 +6,7 @@ import { Busy, addDays, startOfWeek, weekLabel, longDate } from './lib';
 import { useStore, set, get, checkSession, goWeek, loadAll } from './store';
 import { Icon, Logo, ToastView, ProjectFilters, useMedia } from './ui';
 import { Login, Inbox, PlanDesktop, PlanMobile, Today, Settings } from './views';
-import { TaskDetail, BusyEditor, CloseDialog } from './panels';
+import { TaskDetail, BusyEditor, CloseDialog, RuleDialog, AddHere } from './panels';
 import { Stats } from './stats';
 
 type Route = 'inbox' | 'plan' | 'today' | 'stats' | 'settings';
@@ -67,6 +67,8 @@ function App() {
     {s.detail && <TaskDetail id={s.detail} />}
     {busyEdit && <BusyEditor b={busyEdit} onClose={() => setBusyEdit(null)} />}
     {s.closing && <CloseDialog id={s.closing} />}
+    {s.addHere && <AddHere />}
+    {s.ruleDialog && <RuleDialog key={JSON.stringify(s.ruleDialog)} />}
     <ToastView />
   </>;
 

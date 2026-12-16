@@ -8,3 +8,7 @@ workers_dev = true
 binding = "DB"
 database_name = "efficace"
 database_id = "da08724d-28cb-4939-aa12-765bd0f270a1"
+
+# Alertes push : vérification chaque minute.
+[triggers]
+crons = ["* * * * *"]
