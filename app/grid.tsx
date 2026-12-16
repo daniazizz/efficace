@@ -105,7 +105,7 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
   const tapTask = (t: Task) => () => {
     if (justResized.current) return;
     if (lpFired.current) { lpFired.current = false; return; }
-    if (mode === 'today') updateTask(t.id, { status: nextStatus(t) });
+    if (mode === 'today') { const n = nextStatus(t); if (n === 'done') set({ closing: t.id }); else updateTask(t.id, { status: n }); }
     else set({ detail: t.id });
   };
 

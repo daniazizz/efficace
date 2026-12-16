@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   position REAL NOT NULL DEFAULT 0,
   carried_over INTEGER NOT NULL DEFAULT 0,
   carried_over_at TEXT,
+  actual_min INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -72,3 +73,6 @@ INSERT OR IGNORE INTO busy_rules (id, label, weekdays, start_time, end_time) VAL
 
 INSERT OR IGNORE INTO settings (key, value) VALUES
   ('grid_start', '5'), ('grid_end', '24'), ('session_version', '1');
+
+-- Migration 2 (si la table existait déjà) : ALTER TABLE tasks ADD COLUMN actual_min INTEGER;
+CREATE INDEX IF NOT EXISTS idx_tasks_done ON tasks(status, done_at);

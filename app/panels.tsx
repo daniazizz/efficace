@@ -2,7 +2,7 @@
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Task, Busy, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour } from './lib';
-import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException } from './store';
+import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException, closeTask, plannedMin } from './store';
 import { Icon, ProjectPicker, useMedia } from './ui';
 
 function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
@@ -45,6 +45,18 @@ export function TaskDetail({ id }: { id: string }) {
   const st = t.start_at ? new Date(t.start_at) : null, en = t.end_at ? new Date(t.end_at) : null;
   return (
     <Shell title="Détail de la tâche" onClose={close}>
+      {t.status !== 'done' ? (
+        <button type="button" class="btn btn-primary" style={{ height: '44px' }} onClick={() => { flush(); set({ closing: id }); }}>
+          <Icon name="check" /> Clôturer la tâche
+        </button>
+      ) : (
+        <div class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', background: 'var(--bg)' }}>
+          <span style={{ color: 'var(--status-done)', display: 'flex' }}><Icon name="check" /></span>
+          <span style={{ flex: 1 }}>Clôturée{t.actual_min != null ? ` · ${fmtDur(t.actual_min) || '0 min'} passées` : ''}</span>
+          <button type="button" class="btn" onClick={() => set({ closing: id })}>Modifier le temps</button>
+          <button type="button" class="btn" onClick={() => updateTask(id, { status: t.start_at ? 'planned' : 'todo' })}>Rouvrir</button>
+        </div>
+      )}
       <label class="field">Titre
         <input class="input" value={title} maxLength={200} onInput={(e: any) => { setTitle(e.target.value); if (e.target.value.trim()) later({ title: e.target.value.trim() }); }} />
       </label>
@@ -69,7 +81,7 @@ export function TaskDetail({ id }: { id: string }) {
         <input type="checkbox" checked={!!t.priority} onChange={(e: any) => updateTask(id, { priority: e.target.checked ? 1 : 0 })} /> Priorité haute
       </label>
       <label class="field">Statut
-        <select class="input" value={t.status} onChange={(e: any) => updateTask(id, { status: e.target.value })}>
+        <select class="input" value={t.status} onChange={(e: any) => { if (e.target.value === 'done' && t.status !== 'done') { e.target.value = t.status; set({ closing: id }); } else updateTask(id, { status: e.target.value }); }}>
           {!t.start_at && <option value="todo">À faire</option>}
           {t.start_at && <option value="planned">Planifiée</option>}
           <option value="in_progress">En cours</option>
@@ -144,5 +156,42 @@ export function BusyEditor({ b, onClose }: { b: Busy; onClose: () => void }) {
       {b.exception && <button type="button" class="btn" onClick={async () => { await busyException(b.rule.id, { date: b.date, kind: 'reset' }); onClose(); }}>Revenir aux heures habituelles</button>}
       <button type="button" class="btn btn-ghost" onClick={() => { onClose(); history.pushState(null, '', '/settings'); dispatchEvent(new PopStateEvent('popstate')); }}>Modifier la règle dans Réglages</button>
     </Shell>
+  );
+}
+
+// Clôturer : demande le temps réellement passé (prérempli avec la durée prévue).
+export function CloseDialog({ id }: { id: string }) {
+  const s = useStore();
+  const t = s.tasks[id];
+  const init = t ? (t.actual_min ?? plannedMin(t)) : 60;
+  const [hh, setH] = useState(Math.floor(init / 60));
+  const [mm, setM] = useState(Math.round((init % 60) / 15) * 15 % 60);
+  if (!t) return null;
+  const close = () => set({ closing: null });
+  return (
+    <div class="overlay center" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div class="dialog" role="dialog" aria-label="Clôturer la tâche">
+        <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>Clôturer la tâche</h2>
+        <div style={{ fontSize: '15px', fontWeight: 500 }}>{t.title}</div>
+        <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Temps réellement passé</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+          <label class="field">Heures
+            <select class="input" value={String(hh)} onChange={(e: any) => setH(Number(e.target.value))}>
+              {Array.from({ length: 13 }, (_, i) => <option value={String(i)}>{i} h</option>)}
+            </select>
+          </label>
+          <label class="field">Minutes
+            <select class="input" value={String(mm)} onChange={(e: any) => setM(Number(e.target.value))}>
+              {[0, 15, 30, 45].map(m => <option value={String(m)}>{m} min</option>)}
+            </select>
+          </label>
+        </div>
+        <div class="muted" style={{ fontSize: '13px' }}>Prévu : {fmtDur(plannedMin(t))}</div>
+        <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+          <button type="button" class="btn" onClick={close}>Annuler</button>
+          <button type="button" class="btn btn-primary" onClick={() => closeTask(id, hh * 60 + mm)}>Clôturer</button>
+        </div>
+      </div>
+    </div>
   );
 }

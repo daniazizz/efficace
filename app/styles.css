@@ -83,8 +83,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .app-m { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; position: relative; }
 .app-m .m-header { flex: none; }
 .m-main { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 16px 96px; }
-.bottomnav { flex: none; position: relative; padding-bottom: env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(3, 1fr); z-index: 30; }
-.bottomnav button { height: 68px; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.bottomnav { flex: none; position: relative; padding-bottom: env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(4, 1fr); z-index: 30; }
+.bottomnav button { height: 68px; font-size: 11px !important; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .bottomnav button[aria-current="page"] { color: var(--accent-hover-border); }
 :root[data-theme="light"] .bottomnav button[aria-current="page"] { color: var(--accent); }
 .fab { position: absolute; right: 20px; bottom: calc(92px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border: 0; border-radius: 18px; background: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(79,70,229,0.35); display: grid; place-items: center; z-index: 31; }

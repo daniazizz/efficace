@@ -2,7 +2,7 @@
 export type Task = {
   id: string; title: string; notes: string; project_id: string | null; status: 'todo' | 'planned' | 'in_progress' | 'done';
   estimate_min: number | null; due_date: string | null; start_at: string | null; end_at: string | null;
-  priority: number; done_at: string | null; position: number; carried_over: number; carried_over_at: string | null;
+  priority: number; done_at: string | null; position: number; carried_over: number; carried_over_at: string | null; actual_min?: number | null;
   created_at: string; updated_at: string;
 };
 export type Project = { id: string; name: string; color: string; position: number; archived_at: string | null };

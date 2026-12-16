@@ -16,12 +16,13 @@ export type State = {
   toast: Toast;
   carriedBannerClosed: boolean;
   offline: boolean;
+  closing: string | null;
 };
 
 let state: State = {
   authed: null, projects: [], tasks: {}, rules: [], excs: [], gridStart: 5, gridEnd: 24,
   week: startOfWeek(new Date()), filter: 'all', selected: null, detail: null, toast: null,
-  carriedBannerClosed: false, offline: !navigator.onLine,
+  carriedBannerClosed: false, offline: !navigator.onLine, closing: null,
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -155,3 +156,16 @@ export async function saveSettings(patch: { grid_start?: number; grid_end?: numb
   try { await api('/settings', { method: 'PATCH', body: patch }); } catch (e) { fail(e); }
 }
 export { fail };
+
+// Clôturer une tâche avec le temps réellement passé (minutes).
+export async function closeTask(id: string, actualMin: number) {
+  const t = get().tasks[id]; if (!t) return;
+  set(st => ({ closing: null, detail: st.detail === id ? null : st.detail }));
+  await updateTask(id, { status: 'done', actual_min: actualMin } as any);
+  const h = Math.floor(actualMin / 60), m = actualMin % 60;
+  toast({ text: `« ${t.title} » clôturée · ${h ? h + ' h' : ''}${h && m ? ' ' : ''}${m ? m + (h ? '' : ' min') : ''}${!h && !m ? '0 min' : ''}`, undo: () => { updateTask(id, { status: t.status } as any); toast(null); } });
+}
+export function plannedMin(t: Task) {
+  if (t.start_at && t.end_at) return Math.max(15, Math.round((new Date(t.end_at).getTime() - new Date(t.start_at).getTime()) / 60000));
+  return t.estimate_min || 60;
+}

@@ -15,6 +15,8 @@ const P: Record<string, string> = {
   note: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M16 13H8M16 17H8',
   trash: 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
   week: 'M3 4h18v16H3zM9 4v16M15 4v16',
+  check: 'M20 6 9 17l-5-5',
+  chart: 'M3 3v18h18M7 16v-4M12 16V8M17 16v-7',
 };
 export function Icon({ name, size = 16, label }: { name: string; size?: number; label?: string }) {
   return (

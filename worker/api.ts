@@ -90,7 +90,7 @@ async function carryOver(env: Env) {
     WHERE start_at IS NOT NULL AND end_at < ? AND status != 'done'`).bind(t, t, cutoff).run();
 }
 
-const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over'];
+const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min'];
 const STATUSES = ['todo', 'planned', 'in_progress', 'done'];
 const COLORS = ['orange', 'blue', 'green', 'violet', 'pink', 'teal'];
 
@@ -103,6 +103,7 @@ function cleanTask(input: any, partial: boolean) {
   }
   if ('notes' in out && (typeof out.notes !== 'string' || out.notes.length > 10000)) throw new Error('Notes trop longues.');
   if ('status' in out && !STATUSES.includes(out.status)) throw new Error('Statut inconnu.');
+  if ('actual_min' in out && out.actual_min !== null && !(Number.isInteger(out.actual_min) && out.actual_min >= 0 && out.actual_min <= 24 * 60)) throw new Error('Temps passé invalide.');
   if ('start_at' in out || 'end_at' in out) {
     const s = out.start_at ?? null, e = out.end_at ?? null;
     if ((s === null) !== (e === null)) throw new Error('Début et fin vont ensemble.');
@@ -226,6 +227,12 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
       if (!t.start_at && !('status' in t)) t.status = 'todo';
     }
     if ('status' in t) t.done_at = t.status === 'done' ? (cur.done_at || now()) : null;
+    // Temps réellement passé : par défaut la durée planifiée, sinon l'estimation.
+    if (t.status === 'done' && !('actual_min' in t) && cur.actual_min == null) {
+      const s0 = t.start_at ?? cur.start_at, e0 = t.end_at ?? cur.end_at;
+      t.actual_min = s0 && e0 ? Math.round((new Date(e0).getTime() - new Date(s0).getTime()) / 60000) : (cur.estimate_min ?? null);
+    }
+    if ('status' in t && t.status !== 'done') t.actual_min = null;
     if (t.status === 'done') t.carried_over = 0;
     t.updated_at = now();
     const ks = Object.keys(t);
@@ -235,6 +242,14 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (mm && m === 'DELETE') {
     await env.DB.prepare('DELETE FROM tasks WHERE id = ?').bind(mm[1]).run();
     return json({ ok: true });
+  }
+
+  // Analyses : tâches clôturées sur une période (par date de clôture)
+  if (p === '/stats' && m === 'GET') {
+    const from = url.searchParams.get('from'), to = url.searchParams.get('to');
+    if (!from || !to) return err('invalid', 'Préciser from et to.');
+    const r = await env.DB.prepare(`SELECT id, title, project_id, estimate_min, actual_min, start_at, end_at, done_at FROM tasks WHERE status = 'done' AND done_at >= ? AND done_at < ? ORDER BY done_at DESC`).bind(from, to).all();
+    return json(r.results);
   }
 
   // Créneaux indisponibles
