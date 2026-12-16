@@ -1,5 +1,6 @@
 // Efficace : API (Cloudflare Pages, mode _worker.js) sur D1.
 import { vapid, sendAll, validAlert } from './push';
+import { generateSeries, createSeries, updateSeries, deleteSeries } from './series';
 export interface Env { DB: D1Database }
 type D1Database = any;
 
@@ -88,7 +89,8 @@ export async function carryOver(env: Env) {
   const cutoff = brusselsMidnightUTC();
   const t = now();
   await env.DB.prepare(`UPDATE tasks SET status='todo', start_at=NULL, end_at=NULL, carried_over=1, carried_over_at=?, updated_at=?
-    WHERE start_at IS NOT NULL AND end_at < ? AND status != 'done' AND deleted_at IS NULL`).bind(t, t, cutoff).run();
+    WHERE start_at IS NOT NULL AND end_at < ? AND status != 'done' AND deleted_at IS NULL AND series_id IS NULL`).bind(t, t, cutoff).run();
+  await generateSeries(env); // occurrences des tâches récurrentes, 3 semaines à l'avance
 }
 
 const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min', 'alert1_min', 'alert2_min'];
@@ -176,6 +178,16 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     }
     return json({ ok: true });
   }
+
+  // Tâches récurrentes
+  if (p === '/series' && m === 'GET') return json((await env.DB.prepare('SELECT * FROM task_series ORDER BY title').all()).results);
+  if (p === '/series' && m === 'POST') {
+    const b = await body();
+    try { return json(await createSeries(env, b, b.from_task), 201); } catch (e: any) { return err('invalid', e.message); }
+  }
+  const sm = p.match(/^\/series\/([\w-]+)$/);
+  if (sm && m === 'PATCH') { try { return json(await updateSeries(env, sm[1], await body())); } catch (e: any) { return err('invalid', e.message); } }
+  if (sm && m === 'DELETE') { await deleteSeries(env, sm[1]); return json({ ok: true }); }
 
   // Notifications push
   if (p === '/push/key' && m === 'GET') return json({ key: (await vapid(env)).pub });

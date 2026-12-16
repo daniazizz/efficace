@@ -1,5 +1,6 @@
 // Efficace : serveur MCP (Streamable HTTP, sans état) + OAuth 2.1 (PKCE, enregistrement dynamique).
 // Claude s'y connecte comme connecteur personnalisé : https://<app>/mcp
+import { createSeries, updateSeries, deleteSeries } from './series';
 import { Env, json, now, uid, getSetting, verifyPassword, carryOver, cleanTask, COLORS } from './api';
 
 const TZ = 'Europe/Brussels';
@@ -172,6 +173,7 @@ async function view(env: Env, t: any) {
     start: utcToLocal(t.start_at), end: utcToLocal(t.end_at), estimate_min: t.estimate_min, actual_min: t.actual_min ?? null,
     due_date: t.due_date, priority: t.priority ? 'haute' : 'normale', unfinished_tag: !!t.carried_over, notes: t.notes || '',
     alerts: { first: t.alert1_min ?? 'défaut', second: t.alert2_min ?? 'défaut' },
+    ...(t.series_id ? { recurring_series_id: t.series_id } : {}),
     ...(t.deleted_at ? { deleted_at: utcToLocal(t.deleted_at) } : {}),
   };
 }
@@ -315,7 +317,7 @@ const TOOLS: Tool[] = [
       if (sets.length) await env.DB.prepare(`UPDATE projects SET ${sets.join(', ')}, updated_at = ? WHERE id = ?`).bind(...vals, now(), id).run();
       return { updated: (await projects(env)).find(p => p.id === id) };
     } },
-  { name: 'list_unavailable', readOnly: true, description: 'Créneaux indisponibles et événements récurrents (travail, coiffeur, sport…) : règles habituelles et occurrences calculées sur une période.',
+  { name: 'list_unavailable', readOnly: true, description: 'Créneaux indisponibles (travail…) qui bloquent l’agenda : règles habituelles et occurrences calculées sur une période.',
     inputSchema: { type: 'object', properties: { from: str('Jour AAAA-MM-JJ (par défaut aujourd’hui).'), days: int('Nombre de jours (par défaut 7).') } },
     run: async (a, env) => ({ rules: (await env.DB.prepare('SELECT id, label, weekdays, start_time, end_time, alert_min FROM busy_rules').all()).results, occurrences: await busyBetween(env, a.from || todayLocal(), a.days || 7), weekdays_legend: '1 = lundi … 7 = dimanche' }) },
   { name: 'set_unavailable_day', description: 'Modifie un créneau indisponible pour un seul jour : nouvelles heures (start/end HH:MM), suppression ce jour-là (skip, ex. congé), ou retour aux heures habituelles (reset).',
@@ -328,7 +330,7 @@ const TOOLS: Tool[] = [
       }
       return { day: (await busyBetween(env, a.date, 1)).filter(b => b.rule_id === a.rule_id) };
     } },
-  { name: 'save_unavailable_rule', description: 'Crée ou modifie un événement récurrent chaque semaine qui bloque l’agenda (ex. Travail du lundi au vendredi 9:00–17:00, Coiffeur le jeudi 17:00–18:00). Sans rule_id : création.',
+  { name: 'save_unavailable_rule', description: 'Crée ou modifie un créneau indisponible qui bloque l’agenda chaque semaine, comme le travail (ex. Travail du lundi au vendredi 9:00–17:00). Pour une activité récurrente (coiffeur, sport…), utiliser plutôt save_recurring_task. Sans rule_id : création.',
     inputSchema: { type: 'object', properties: { rule_id: str('Id pour modifier.'), label: str('Nom.'), weekdays: str('Jours 1 à 7 séparés par des virgules (1 = lundi).'), start: str('HH:MM'), end: str('HH:MM'), alert_min: { type: ['integer', 'null'], description: 'Alerte push : minutes avant le début, null ou -1 = aucune.' } } },
     run: async (a, env) => {
       if (a.rule_id) {
@@ -343,6 +345,19 @@ const TOOLS: Tool[] = [
     } },
   { name: 'delete_unavailable_rule', destructive: true, description: 'Supprime une règle de créneau indisponible.', inputSchema: { type: 'object', properties: { rule_id: str('Id.') }, required: ['rule_id'] },
     run: async (a, env) => { await env.DB.batch([env.DB.prepare('DELETE FROM busy_rules WHERE id = ?').bind(a.rule_id), env.DB.prepare('DELETE FROM busy_exceptions WHERE rule_id = ?').bind(a.rule_id)]); return { deleted: a.rule_id }; } },
+  { name: 'list_recurring_tasks', readOnly: true, description: 'Tâches récurrentes : chaque série (titre, projet, jours, heures, alertes). Leurs occurrences apparaissent comme des tâches normales dans le calendrier.', inputSchema: { type: 'object', properties: {} },
+    run: async (_a, env) => { const all = await projects(env); return { recurring: ((await env.DB.prepare('SELECT * FROM task_series ORDER BY title').all()).results as any[]).map(s => ({ id: s.id, title: s.title, project: all.find(p => p.id === s.project_id)?.name || 'Général', weekdays: s.weekdays, start: s.start_time, end: s.end_time, alert1_min: s.alert1_min, alert2_min: s.alert2_min })), weekdays_legend: '1 = lundi … 7 = dimanche' }; } },
+  { name: 'save_recurring_task', description: 'Crée ou modifie une tâche récurrente chaque semaine (ex. Coiffeur, Perso, le jeudi 17:00–18:00, alerte 30 min avant). C’est une vraie tâche avec un projet, créée automatiquement chaque semaine dans le calendrier ; chaque occurrence se clôture ou se supprime seule. Sans series_id : création. Une modification remplace les occurrences à venir non faites.',
+    inputSchema: { type: 'object', properties: { series_id: str('Id pour modifier.'), title: str('Titre.'), project: str('Nom du projet ou Général.'), notes: str('Notes recopiées dans chaque occurrence.'), weekdays: str('Jours 1 à 7 séparés par des virgules (1 = lundi).'), start: str('HH:MM'), end: str('HH:MM'), alert1_min: { type: ['integer', 'null'], description: ALERT_DOC }, alert2_min: { type: ['integer', 'null'], description: ALERT_DOC }, from_task_id: str('Création : tâche planifiée existante qui devient la première occurrence.') } },
+    run: async (a, env) => {
+      const b: any = {};
+      for (const [k, v] of [['title', 'title'], ['notes', 'notes'], ['weekdays', 'weekdays'], ['start', 'start_time'], ['end', 'end_time'], ['alert1_min', 'alert1_min'], ['alert2_min', 'alert2_min']]) if (a[k] !== undefined) b[v] = a[k];
+      if (a.project !== undefined) b.project_id = await resolveProject(env, a.project);
+      if (a.series_id) return { updated: await updateSeries(env, a.series_id, b) };
+      return { created: await createSeries(env, b, a.from_task_id) };
+    } },
+  { name: 'delete_recurring_task', destructive: true, description: 'Arrête une tâche récurrente : supprime la série et ses occurrences à venir non faites (les passées et les faites restent).', inputSchema: { type: 'object', properties: { series_id: str('Id.') }, required: ['series_id'] },
+    run: async (a, env) => { await deleteSeries(env, a.series_id); return { deleted: a.series_id }; } },
   { name: 'get_stats', readOnly: true, description: 'Analyses sur une période : tâches clôturées, temps réellement passé, réel vs prévu, répartition par projet et par jour. period = week (semaine de date), month (mois de date) ou custom (from/to).',
     inputSchema: { type: 'object', properties: { period: { type: 'string', enum: ['week', 'month', 'custom'] }, date: str('Jour de référence AAAA-MM-JJ.'), from: str('AAAA-MM-JJ (custom).'), to: str('AAAA-MM-JJ inclus (custom).') } },
     run: async (a, env) => {
@@ -371,7 +386,7 @@ async function rpc(msg: any, env: Env): Promise<any | null> {
     case 'initialize': {
       const v = PROTOCOLS.includes(params?.protocolVersion) ? params.protocolVersion : PROTOCOLS[0];
       return ok({ protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'efficace', title: 'Efficace', version: '1.0.0' },
-        instructions: 'Efficace est le planificateur de tâches de Dani. Les heures sont en heure de Bruxelles (AAAA-MM-JJTHH:MM). Les projets sont CAWO, EasyPermits, Perso et Général (sans projet). Pour planifier, chercher d’abord un créneau libre avec find_free_slots. Clôturer une tâche avec complete_task en demandant le temps réellement passé si l’utilisateur le donne. Les suppressions vont à la corbeille.' });
+        instructions: 'Efficace est le planificateur de tâches de Dani. Les heures sont en heure de Bruxelles (AAAA-MM-JJTHH:MM). Les projets sont CAWO, EasyPermits, Perso et Général (sans projet). Pour planifier, chercher d’abord un créneau libre avec find_free_slots. Clôturer une tâche avec complete_task en demandant le temps réellement passé si l’utilisateur le donne. Les suppressions vont à la corbeille. Une activité qui revient chaque semaine (coiffeur, sport…) est une tâche récurrente (save_recurring_task) ; les créneaux indisponibles servent au travail. Les tâches planifiées peuvent avoir des alertes push (alert1_min, alert2_min).' });
     }
     case 'ping': return ok({});
     case 'tools/list': return ok({ tools: TOOLS.map(t => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: !!t.readOnly, destructiveHint: !!t.destructive, openWorldHint: false } })) });

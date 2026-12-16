@@ -169,7 +169,7 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
                       aria-label={`${t.title}, ${DAY_LONG[(st.getDay() + 6) % 7]} ${hm(st)} à ${hm(en)}, ${STATUS_LABEL[t.status]}`}
                       style={{ top: top(st) + 1 + 'px', height: hgt + 'px', left: `calc(${lane * w}% + 3px)`, width: `calc(${w}% - 6px)`, background: c.bg, color: c.fg, flexDirection: mode === 'today' ? 'row' : 'column', alignItems: mode === 'today' ? 'center' : 'stretch' }}>
                       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        <span class="tt" style={{ whiteSpace: hgt < 56 ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</span>
+                        <span class="tt" style={{ whiteSpace: hgt < 56 ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.series_id ? '↻ ' : ''}{t.title}</span>
                         {(pv || hgt >= 56 || (mode === 'today' && hgt >= 36)) && <span class="tm">{hm(st)} – {hm(en)}</span>}
                       </span>
                       {mode === 'today' && <span class="statuspill" style={{ color: STATUS_COLOR[t.status] }}>{STATUS_LABEL[t.status]}</span>}

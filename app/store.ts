@@ -1,6 +1,6 @@
 // État global minimal + actions avec mise à jour optimiste.
 import { useEffect, useState } from 'preact/hooks';
-import { api, Task, Project, Rule, Exc, startOfWeek, addDays, ApiError } from './lib';
+import { api, Task, Project, Rule, Exc, Series, startOfWeek, addDays, ApiError } from './lib';
 
 export type Toast = { text: string; undo?: () => void; error?: boolean } | null;
 export type State = {
@@ -19,6 +19,8 @@ export type State = {
   closing: string | null;
   alert1Default: number; alert2Default: number;
   ruleDialog: { rule?: Rule; weekday?: number; start?: string; end?: string } | null;
+  series: Series[];
+  seriesDialog: { series?: Series; task?: Task; weekday?: number; start?: string; end?: string } | null;
   addHere: string | null; // début (ISO) d'un créneau vide touché dans la grille
 };
 
@@ -26,7 +28,7 @@ let state: State = {
   authed: null, projects: [], tasks: {}, rules: [], excs: [], gridStart: 5, gridEnd: 24,
   week: startOfWeek(new Date()), filter: 'all', selected: null, detail: null, toast: null,
   carriedBannerClosed: false, offline: !navigator.onLine, closing: null,
-  alert1Default: 15, alert2Default: -1, ruleDialog: null, addHere: null,
+  alert1Default: 15, alert2Default: -1, ruleDialog: null, addHere: null, series: [], seriesDialog: null,
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -69,13 +71,14 @@ export async function logout(all = false) {
 
 export async function loadAll() {
   try {
-    const [projects, unplanned, rb, settings] = await Promise.all([
+    const [projects, unplanned, rb, settings, series] = await Promise.all([
       api<Project[]>('/projects?archived=1'), api<Task[]>('/tasks?unplanned=1'),
       api<{ rules: Rule[]; exceptions: Exc[] }>('/busy-rules'), api<{ grid_start: number; grid_end: number; alert1_default: number; alert2_default: number }>('/settings'),
+      api<Series[]>('/series'),
     ]);
     // Les tâches non planifiées font foi : on retire celles qui ne le sont plus.
     set(s => { const t: Record<string, Task> = {}; Object.values(s.tasks).forEach(x => { if (x.start_at) t[x.id] = x; }); unplanned.forEach(x => (t[x.id] = x)); return { tasks: t }; });
-    set({ projects, rules: rb.rules, excs: rb.exceptions, gridStart: settings.grid_start, gridEnd: settings.grid_end, alert1Default: settings.alert1_default, alert2Default: settings.alert2_default });
+    set({ projects, series, rules: rb.rules, excs: rb.exceptions, gridStart: settings.grid_start, gridEnd: settings.grid_end, alert1Default: settings.alert1_default, alert2Default: settings.alert2_default });
     await loadWeek(get().week);
     const today = startOfWeek(new Date());
     if (today.getTime() !== get().week.getTime()) await loadWeek(today);
@@ -173,4 +176,20 @@ export async function closeTask(id: string, actualMin: number) {
 export function plannedMin(t: Task) {
   if (t.start_at && t.end_at) return Math.max(15, Math.round((new Date(t.end_at).getTime() - new Date(t.start_at).getTime()) / 60000));
   return t.estimate_min || 60;
+}
+
+// Tâches récurrentes : la série crée les occurrences côté serveur, on recharge ensuite la semaine.
+export async function saveSeries(id: string | null, body: any) {
+  try {
+    await api(id ? `/series/${id}` : '/series', { method: id ? 'PATCH' : 'POST', body });
+    const series = await api<Series[]>('/series'); set({ series });
+    await loadWeek(get().week); const cur = startOfWeek(new Date()); if (cur.getTime() !== get().week.getTime()) await loadWeek(cur);
+    return true;
+  } catch (e) { fail(e); return false; }
+}
+export async function removeSeries(id: string) {
+  try {
+    await api(`/series/${id}`, { method: 'DELETE' });
+    set(s => { const t = { ...s.tasks }; Object.values(t).forEach(x => { if (x.series_id === id && x.status !== 'done' && x.start_at && new Date(x.start_at) >= new Date()) delete t[x.id]; }); return { tasks: t, series: s.series.filter(x => x.id !== id) }; });
+  } catch (e) { fail(e); }
 }

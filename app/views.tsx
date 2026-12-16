@@ -5,7 +5,7 @@ import { Task, Busy, DAY_SHORT, addDays, startOfWeek, startOfDay, sameDay, weekL
 import { useStore, set, get, loadWeek, login, createTask, deleteTask, scheduleTask, goWeek, updateTask, saveProject, saveRule, deleteRule, saveSettings, logout, busyException, toast, fail } from './store';
 import { Icon, Logo, TaskTitle, TaskMeta, ProjectPicker, ProjectFilters, matchFilter, SwipeCard, useMedia, useNow } from './ui';
 import { Grid } from './grid';
-import { SlotSheet, BusyEditor } from './panels';
+import { SlotSheet, BusyEditor, daysText } from './panels';
 import { supported, standalone, isIOS, currentSub, enablePush, disablePush } from './push';
 
 export function Login() {
@@ -278,10 +278,23 @@ export function Settings({ theme, setTheme }: { theme: string; setTheme: (t: str
 
       {section('Notifications', <Notifications />)}
 
-      {section('Événements récurrents', <>
-        <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Ce qui revient chaque semaine et bloque l’agenda : travail, coiffeur, sport… Pour un jour précis, touche le bloc gris dans le calendrier.</p>
+      {section('Tâches récurrentes', <>
+        <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Des tâches normales, avec leur projet, recréées chaque semaine : coiffeur, sport… Sur téléphone, tu peux aussi toucher une case vide de l’agenda.</p>
+        {s.series.map(se => {
+          const pr = s.projects.find(p => p.id === se.project_id);
+          return <button type="button" class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', textAlign: 'left', background: 'var(--bg)', font: 'inherit', color: 'inherit', cursor: 'pointer' }} onClick={() => set({ seriesDialog: { series: se } })}>
+            <span class="dot" style={{ width: '10px', height: '10px', background: pc(pr?.color || 'gray').dot }} />
+            <span style={{ flex: 1, minWidth: 0 }}><span style={{ fontWeight: 600 }}>{se.title}</span><span class="muted" style={{ display: 'block', fontSize: '13px' }}>{pr?.name || 'Général'} · {daysText(se.weekdays)} · {se.start_time} – {se.end_time}</span></span>
+            <Icon name="right" />
+          </button>;
+        })}
+        <button type="button" class="btn" onClick={() => set({ seriesDialog: {} })}><Icon name="plus" /> Ajouter une tâche récurrente</button>
+      </>)}
+
+      {section('Créneaux indisponibles', <>
+        <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Ce qui bloque l’agenda chaque semaine, comme le travail. Pour un jour précis, touche le bloc gris dans le calendrier.</p>
         {s.rules.map(r => <RuleEditor key={r.id} r={r} />)}
-        <button type="button" class="btn" onClick={() => set({ ruleDialog: {} })}><Icon name="plus" /> Ajouter un événement récurrent</button>
+        <button type="button" class="btn" onClick={() => set({ ruleDialog: {} })}><Icon name="plus" /> Ajouter un créneau</button>
         {skipped.length > 0 && <>
           <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Jours modifiés à venir</div>
           {skipped.map(e => {

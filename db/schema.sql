@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   deleted_at TEXT,
   alert1_min INTEGER,
   alert2_min INTEGER,
+  series_id TEXT,
+  series_date TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -93,3 +95,9 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (hash TEXT PRIMARY KEY, kind TEXT NOT NU
 -- ALTER TABLE busy_rules ADD COLUMN alert_min INTEGER;
 CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, ua TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS push_sent (item TEXT NOT NULL, slot INTEGER NOT NULL, start_at TEXT NOT NULL, sent_at TEXT NOT NULL, PRIMARY KEY (item, slot, start_at));
+
+-- Tâches récurrentes (décembre 2026) :
+-- ALTER TABLE tasks ADD COLUMN series_id TEXT;
+-- ALTER TABLE tasks ADD COLUMN series_date TEXT;
+CREATE TABLE IF NOT EXISTS task_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', project_id TEXT, weekdays TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, alert1_min INTEGER, alert2_min INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_series ON tasks(series_id, series_date) WHERE series_id IS NOT NULL;

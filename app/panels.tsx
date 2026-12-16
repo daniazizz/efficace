@@ -1,8 +1,8 @@
 // Panneaux : détail d'une tâche, choix de créneau, modification d'un créneau indisponible.
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Task, Busy, Rule, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour, ALERTS, alertLabel, wd, DAY_LONG } from './lib';
-import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException, closeTask, plannedMin, saveRule, deleteRule, createTask } from './store';
+import { Task, Busy, Rule, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour, ALERTS, alertLabel, wd, DAY_LONG, Series } from './lib';
+import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException, closeTask, plannedMin, saveRule, deleteRule, createTask, saveSeries, removeSeries } from './store';
 import { Icon, ProjectPicker, useMedia } from './ui';
 
 function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
@@ -90,6 +90,7 @@ export function TaskDetail({ id }: { id: string }) {
       </label>
       <ScheduleEditor t={t} />
       {t.start_at && t.status !== 'done' && <AlertPickers t={t} />}
+      {t.start_at && <RepeatInfo t={t} />}
       {!!t.carried_over && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
           <span class="tag-carried">Non terminée</span>
@@ -150,7 +151,7 @@ export function BusyEditor({ b, onClose }: { b: Busy; onClose: () => void }) {
       <button type="button" class="btn btn-primary" onClick={save}>Enregistrer pour ce jour</button>
       <button type="button" class="btn" onClick={async () => { await busyException(b.rule.id, { date: b.date, kind: 'skip' }); onClose(); }}>Supprimer ce jour (congé)</button>
       {b.exception && <button type="button" class="btn" onClick={async () => { await busyException(b.rule.id, { date: b.date, kind: 'reset' }); onClose(); }}>Revenir aux heures habituelles</button>}
-      <button type="button" class="btn btn-ghost" onClick={() => { onClose(); set({ ruleDialog: { rule: b.rule } }); }}>Modifier l’événement chaque semaine</button>
+      <button type="button" class="btn btn-ghost" onClick={() => { onClose(); set({ ruleDialog: { rule: b.rule } }); }}>Modifier ce créneau chaque semaine</button>
     </Shell>
   );
 }
@@ -268,9 +269,9 @@ export function RuleDialog() {
     close();
   };
   return (
-    <Shell title={r ? 'Événement récurrent' : 'Nouvel événement récurrent'} onClose={close}>
-      <div class="muted" style={{ fontSize: '13px' }}>Se répète chaque semaine et bloque ce créneau dans l’agenda. Pour un seul jour, touche ensuite le bloc dans le calendrier.</div>
-      <label class="field">Nom<input class="input" value={label} placeholder="Coiffeur, sport, cours…" maxLength={80} onInput={(e: any) => setLabel(e.target.value)} /></label>
+    <Shell title={r ? 'Créneau indisponible' : 'Nouveau créneau indisponible'} onClose={close}>
+      <div class="muted" style={{ fontSize: '13px' }}>Bloque ce créneau chaque semaine, comme le travail. Pour un seul jour, touche ensuite le bloc gris dans le calendrier.</div>
+      <label class="field">Nom<input class="input" value={label} placeholder="Travail, cours…" maxLength={80} onInput={(e: any) => setLabel(e.target.value)} /></label>
       <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Jours
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="Jours">
           {DAYS.map((n, i) => <button type="button" class="chip" aria-pressed={days.includes(String(i + 1))} onClick={() => toggle(String(i + 1))}>{n}</button>)}
@@ -287,7 +288,7 @@ export function RuleDialog() {
       </label>
       {err && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{err}</div>}
       <button type="button" class="btn btn-primary" onClick={save}>Enregistrer</button>
-      {r && <button type="button" class="btn btn-danger" onClick={async () => { if (confirm(`Supprimer « ${r.label} » toutes les semaines ?`)) { await deleteRule(r.id); close(); } }}><Icon name="trash" /> Supprimer l’événement</button>}
+      {r && <button type="button" class="btn btn-danger" onClick={async () => { if (confirm(`Supprimer « ${r.label} » toutes les semaines ?`)) { await deleteRule(r.id); close(); } }}><Icon name="trash" /> Supprimer le créneau</button>}
     </Shell>
   );
 }
@@ -313,9 +314,82 @@ export function AddHere() {
         <input class="input" value={title} placeholder="Titre" maxLength={200} onInput={(e: any) => setTitle(e.target.value)} onKeyDown={(e: any) => { if (e.key === 'Enter') add(); }} />
       </label>
       <button type="button" class="btn btn-primary" onClick={add}><Icon name="plus" /> Ajouter la tâche (1 h)</button>
-      <button type="button" class="btn" onClick={() => set({ addHere: null, ruleDialog: { weekday: wd(start) + 1, start: t0, end: t1 } })}>
-        <Icon name="cal" /> Événement récurrent chaque {DAY_LONG[wd(start)]}
+      <button type="button" class="btn" onClick={() => set({ addHere: null, seriesDialog: { weekday: wd(start) + 1, start: t0, end: t1 } })}>
+        <Icon name="cal" /> Tâche récurrente chaque {DAY_LONG[wd(start)]}
       </button>
+    </Shell>
+  );
+}
+
+const DAY_NAMES = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+export const daysText = (w: string) => { const d = w.split(','); return d.length === 7 ? 'tous les jours' : d.join(',') === '1,2,3,4,5' ? 'du lundi au vendredi' : 'chaque ' + d.map(x => DAY_NAMES[Number(x) - 1]).join(', '); };
+
+// Dans le détail d'une tâche planifiée : sa répétition, ou la rendre récurrente.
+function RepeatInfo({ t }: { t: Task }) {
+  const s = useStore();
+  const se = t.series_id ? s.series.find(x => x.id === t.series_id) : null;
+  if (t.series_id && !se) return null;
+  return se ? (
+    <div class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', background: 'var(--bg)' }}>
+      <Icon name="cal" />
+      <span style={{ flex: 1 }}>Se répète {daysText(se.weekdays)} · {se.start_time} – {se.end_time}</span>
+      <button type="button" class="btn" onClick={() => set({ detail: null, seriesDialog: { series: se } })}>Modifier</button>
+    </div>
+  ) : (
+    <button type="button" class="btn" onClick={() => set({ detail: null, seriesDialog: { task: t } })}><Icon name="cal" /> Répéter chaque semaine</button>
+  );
+}
+
+// Créer ou modifier une tâche récurrente : une vraie tâche avec un projet, recréée chaque semaine.
+export function SeriesDialog() {
+  const s = useStore();
+  const d = s.seriesDialog!;
+  const se = d.series, t = d.task;
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  const tStart = t?.start_at ? new Date(t.start_at) : null, tEnd = t?.end_at ? new Date(t.end_at) : null;
+  const [title, setTitle] = useState(se?.title || t?.title || '');
+  const [pid, setPid] = useState<string | null>(se ? se.project_id : t ? t.project_id : null);
+  const [days, setDays] = useState<string[]>(se ? se.weekdays.split(',') : [String(tStart ? wd(tStart) + 1 : d.weekday || 1)]);
+  const [st, setSt] = useState(se?.start_time || (tStart ? `${p2(tStart.getHours())}:${p2(tStart.getMinutes())}` : d.start || '17:00'));
+  const [en, setEn] = useState(se?.end_time || (tEnd ? `${p2(tEnd.getHours())}:${p2(tEnd.getMinutes())}` : d.end || '18:00'));
+  const [a1, setA1] = useState<number | null>(se ? se.alert1_min : t ? t.alert1_min ?? null : null);
+  const [err, setErr] = useState('');
+  const close = () => set({ seriesDialog: null });
+  const toggle = (x: string) => setDays(days.includes(x) ? days.filter(y => y !== x) : [...days, x].sort());
+  const save = async () => {
+    if (!title.trim()) return setErr('Donne-lui un titre.');
+    if (!days.length) return setErr('Choisis au moins un jour.');
+    if (!(en > st)) return setErr('L’heure de fin doit être après le début.');
+    const body: any = { title: title.trim(), project_id: pid, weekdays: days.join(','), start_time: st, end_time: en, alert1_min: a1 };
+    if (!se && t) body.from_task = t.id;
+    if (await saveSeries(se?.id || null, body)) close();
+  };
+  return (
+    <Shell title={se ? 'Tâche récurrente' : 'Nouvelle tâche récurrente'} onClose={close}>
+      <div class="muted" style={{ fontSize: '13px' }}>Une tâche normale, créée automatiquement chaque semaine dans le calendrier. Chaque occurrence se clôture ou se supprime seule.</div>
+      <label class="field">Titre<input class="input" value={title} placeholder="Coiffeur, sport…" maxLength={200} onInput={(e: any) => setTitle(e.target.value)} /></label>
+      <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Projet
+        <ProjectPicker value={pid} onChange={setPid} />
+      </div>
+      <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Jours
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="Jours">
+          {DAYS.map((n, i) => <button type="button" class="chip" aria-pressed={days.includes(String(i + 1))} onClick={() => toggle(String(i + 1))}>{n}</button>)}
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+        <label class="field">Début<input class="input" type="time" step={900} value={st} onChange={(e: any) => setSt(e.target.value)} /></label>
+        <label class="field">Fin<input class="input" type="time" step={900} value={en} onChange={(e: any) => setEn(e.target.value)} /></label>
+      </div>
+      <label class="field">Alerte
+        <select class="input" value={a1 == null ? 'd' : String(a1)} onChange={(e: any) => setA1(e.target.value === 'd' ? null : Number(e.target.value))}>
+          <option value="d">Défaut ({s.alert1Default < 0 ? 'aucune' : alertLabel(s.alert1Default).toLowerCase()})</option>
+          {ALERTS.map(m => <option value={String(m)}>{alertLabel(m)}</option>)}
+        </select>
+      </label>
+      {err && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{err}</div>}
+      <button type="button" class="btn btn-primary" onClick={save}>Enregistrer</button>
+      {se && <div class="muted" style={{ fontSize: '12px' }}>Enregistrer met à jour les occurrences à venir qui ne sont pas encore faites.</div>}
+      {se && <button type="button" class="btn btn-danger" onClick={async () => { if (confirm(`Arrêter « ${se.title} » ? Les occurrences à venir seront retirées.`)) { await removeSeries(se.id); close(); } }}><Icon name="trash" /> Arrêter la répétition</button>}
     </Shell>
   );
 }

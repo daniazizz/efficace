@@ -1,5 +1,5 @@
 // Point d'entrée : API sous /api, sinon les fichiers de l'app (embarqués au build).
-import { handleApi, Env } from './api';
+import { handleApi, Env, carryOver } from './api';
 import { handleOAuth, handleMcp } from './mcp';
 import { runAlerts } from './push';
 // @ts-ignore généré par scripts/build.mjs
@@ -28,6 +28,6 @@ export default {
     return new Response(body, { headers: { 'content-type': a.type, 'cache-control': cache, ...SECURITY } });
   },
   async scheduled(_ev: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
-    ctx.waitUntil(runAlerts(env).catch(e => console.log('alerts', e?.message)));
+    ctx.waitUntil(carryOver(env).then(() => runAlerts(env)).catch(e => console.log('cron', e?.message)));
   },
 };

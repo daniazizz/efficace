@@ -2,12 +2,13 @@
 export type Task = {
   id: string; title: string; notes: string; project_id: string | null; status: 'todo' | 'planned' | 'in_progress' | 'done';
   estimate_min: number | null; due_date: string | null; start_at: string | null; end_at: string | null;
-  priority: number; done_at: string | null; position: number; carried_over: number; carried_over_at: string | null; actual_min?: number | null; alert1_min?: number | null; alert2_min?: number | null;
+  priority: number; done_at: string | null; position: number; carried_over: number; carried_over_at: string | null; actual_min?: number | null; alert1_min?: number | null; alert2_min?: number | null; series_id?: string | null; series_date?: string | null;
   created_at: string; updated_at: string;
 };
 export type Project = { id: string; name: string; color: string; position: number; archived_at: string | null };
 export type Rule = { id: string; label: string; weekdays: string; start_time: string; end_time: string; alert_min?: number | null };
 export type Exc = { id: string; rule_id: string; date: string; kind: 'skip' | 'override'; start_time: string | null; end_time: string | null };
+export type Series = { id: string; title: string; notes: string; project_id: string | null; weekdays: string; start_time: string; end_time: string; alert1_min: number | null; alert2_min: number | null };
 export type Busy = { rule: Rule; date: string; start: Date; end: Date; exception: boolean };
 
 export class ApiError extends Error { status: number; constructor(m: string, s: number) { super(m); this.status = s; } }
