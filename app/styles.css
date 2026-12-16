@@ -122,7 +122,6 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .ev.done { opacity: .6; }
 .ev.done .tt { text-decoration: line-through; }
 .ev.warn { box-shadow: inset 0 0 0 2px var(--status-progress); }
-.ev .rz { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; cursor: ns-resize; }
 .busy { position: absolute; display: flex; align-items: flex-start; border: 0; border-radius: 8px; padding: 8px; text-align: left; font-size: 12px; font-weight: 600; color: var(--text-muted); background: repeating-linear-gradient(135deg, var(--busy-a) 0 8px, var(--busy-b) 8px 16px); z-index: 1; }
 .nowline { position: absolute; left: 0; right: 0; height: 2px; background: var(--now); pointer-events: none; z-index: 4; }
 .nowline::before { content: ''; position: absolute; left: -5px; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--now); }
@@ -147,3 +146,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
   .input, input, select, textarea { font-size: 16px !important; }
   .input { height: 44px; }
 }
+
+/* Poignées de redimensionnement (bords haut et bas des blocs) */
+.rz { position: absolute; left: 0; right: 0; height: 14px; cursor: ns-resize; touch-action: none; z-index: 3; }
+.rz-t { top: -3px; } .rz-b { bottom: -3px; }
+.rz::after { content: ''; position: absolute; left: 50%; top: 50%; width: 28px; height: 3px; margin: -1.5px 0 0 -14px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity .15s ease-out; }
+.ev:hover .rz::after, .busy:hover .rz::after, .resizing .rz::after { opacity: .5; }
+@media (hover: none) { .rz { height: 20px; } .rz-t { top: -6px; } .rz-b { bottom: -6px; } .rz::after { opacity: .35; } }
+.resizing { box-shadow: 0 0 0 2px var(--accent-hover-border); z-index: 6; }

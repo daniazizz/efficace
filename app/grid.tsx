@@ -2,7 +2,7 @@
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addDays, sameDay, hoursOf, hm, DAY_SHORT, DAY_LONG, roundQ, atHour, busyFor, lanes, pc, Task, Busy, isoDay } from './lib';
-import { useStore, get, set, updateTask, createTask, nextStatus } from './store';
+import { useStore, get, set, updateTask, createTask, nextStatus, busyException } from './store';
 import { projectOf, useNow, matchFilter } from './ui';
 
 type Props = {
@@ -71,25 +71,39 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
     if (row) set({ detail: row.id });
   };
 
-  // Redimensionner (bord bas)
-  const startResize = (t: Task) => (e: PointerEvent) => {
-    e.stopPropagation(); e.preventDefault();
-    const el = e.currentTarget as HTMLElement; el.setPointerCapture(e.pointerId);
-    const y0 = e.clientY, end0 = new Date(t.end_at!).getTime(), st = new Date(t.start_at!).getTime();
-    let last = end0;
-    const mv = (ev: PointerEvent) => {
-      const ne = Math.max(st + 900000, Math.round((end0 + ((ev.clientY - y0) / hourH) * 3600000) / 900000) * 900000);
-      if (ne !== last) { last = ne; set(s2 => ({ tasks: { ...s2.tasks, [t.id]: { ...s2.tasks[t.id], end_at: new Date(ne).toISOString() } } })); }
+  // Redimensionner en tirant le bord haut ou bas (souris ou doigt), par pas de 15 minutes.
+  const [rz, setRz] = useState<{ key: string; s: number; e: number } | null>(null);
+  const justResized = useRef(false);
+  const edge = (key: string, s0: number, e0: number, side: 'top' | 'bot', day: Date, commit: (s: number, e: number) => void) => (ev: PointerEvent) => {
+    ev.stopPropagation(); ev.preventDefault(); clearTimeout(lp.current);
+    const el = ev.currentTarget as HTMLElement; el.setPointerCapture(ev.pointerId);
+    const y0 = ev.clientY, Q = 900000, q = (x: number) => Math.round(x / Q) * Q;
+    const minS = atHour(day, gs).getTime(), maxE = atHour(day, 0).getTime() + ge * 3600000;
+    let cur = { s: s0, e: e0 };
+    const mv = (m: PointerEvent) => {
+      const d = ((m.clientY - y0) / hourH) * 3600000;
+      cur = side === 'top' ? { s: Math.min(e0 - Q, Math.max(minS, q(s0 + d))), e: e0 } : { s: s0, e: Math.max(s0 + Q, Math.min(maxE, q(e0 + d))) };
+      setRz({ key, ...cur });
     };
-    const upf = () => { el.removeEventListener('pointermove', mv as any); el.removeEventListener('pointerup', upf); if (last !== end0) updateTask(t.id, { end_at: new Date(last).toISOString() }); };
-    el.addEventListener('pointermove', mv as any); el.addEventListener('pointerup', upf);
+    const up = () => {
+      el.removeEventListener('pointermove', mv as any); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+      setRz(null); justResized.current = true; setTimeout(() => (justResized.current = false), 350);
+      if (cur.s !== s0 || cur.e !== e0) commit(cur.s, cur.e);
+    };
+    el.addEventListener('pointermove', mv as any); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   };
+  const hhmm = (ms: number, day: Date) => { const m = Math.round((ms - atHour(day, 0).getTime()) / 60000); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+  const handles = (key: string, s0: number, e0: number, day: Date, commit: (s: number, e: number) => void, tall: boolean) => <>
+    {tall && <span class="rz rz-t" aria-hidden="true" onPointerDown={edge(key, s0, e0, 'top', day, commit) as any} onClick={(e) => e.stopPropagation()} />}
+    <span class="rz rz-b" aria-hidden="true" onPointerDown={edge(key, s0, e0, 'bot', day, commit) as any} onClick={(e) => e.stopPropagation()} />
+  </>;
 
   // Appui long (aujourd'hui) = détail ; toucher = statut suivant.
   const lp = useRef<any>(null), lpFired = useRef(false);
   const pressStart = (t: Task) => () => { lpFired.current = false; lp.current = setTimeout(() => { lpFired.current = true; set({ detail: t.id }); }, 550); };
   const pressEnd = () => clearTimeout(lp.current);
   const tapTask = (t: Task) => () => {
+    if (justResized.current) return;
     if (lpFired.current) { lpFired.current = false; return; }
     if (mode === 'today') updateTask(t.id, { status: nextStatus(t) });
     else set({ detail: t.id });
@@ -127,20 +141,27 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
                     aria-label={`${DAY_LONG[(d.getDay() + 6) % 7]} ${hh}:00`}
                     onClick={() => clickCell(i, hh)} onDblClick={() => dblCell(i, hh)} />
                 ))}
-                {dayBusy.map(b => (
-                  <button type="button" class="busy" style={{ top: top(b.start) + 1 + 'px', height: Math.max(18, ((hoursOf(b.end) || 24) - hoursOf(b.start)) * hourH - 2) + 'px', left: '3px', right: '3px' }}
-                    onClick={() => onBusy(b)} aria-label={`${b.rule.label}, indisponible de ${hm(b.start)} à ${hm(b.end)}. Modifier`}>
-                    {b.rule.label} · {mode === 'today' ? `${hm(b.start)} – ${hm(b.end)}` : 'indisponible'}
-                  </button>
-                ))}
+                {dayBusy.map(b => {
+                  const key = 'b' + b.rule.id + b.date, pv = rz?.key === key ? rz : null;
+                  const bs = pv ? new Date(pv.s) : b.start, be = pv ? new Date(pv.e) : b.end;
+                  const bh = Math.max(18, ((be.getTime() - bs.getTime()) / 3600000) * hourH - 2);
+                  return (
+                    <button type="button" class={'busy' + (pv ? ' resizing' : '')} style={{ top: top(bs) + 1 + 'px', height: bh + 'px', left: '3px', right: '3px' }}
+                      onClick={() => { if (!justResized.current) onBusy(b); }} aria-label={`${b.rule.label}, indisponible de ${hm(bs)} à ${hm(be)}. Modifier`}>
+                      {b.rule.label} · {mode === 'today' || pv ? `${hm(bs)} – ${hm(be)}` : 'indisponible'}
+                      {handles(key, b.start.getTime(), b.end.getTime(), d, (ns, ne) => busyException(b.rule.id, { date: b.date, kind: 'override', start_time: hhmm(ns, d), end_time: hhmm(ne, d) }), bh >= 30)}
+                    </button>
+                  );
+                })}
                 {laid.map(({ t, lane, lanes: n }) => {
-                  const st = new Date(t.start_at!), en = new Date(t.end_at!);
+                  const pv = rz?.key === 't' + t.id ? rz : null;
+                  const st = new Date(pv ? pv.s : t.start_at!), en = new Date(pv ? pv.e : t.end_at!);
                   const c = pc(projectOf(s.projects, t.project_id).color);
                   const hgt = Math.max(16, ((en.getTime() - st.getTime()) / 3600000) * hourH - 2);
                   const warn = dayBusy.some(b => b.start < en && b.end > st);
                   const w = 100 / n;
                   return (
-                    <button type="button" class={'ev' + (t.status === 'done' ? ' done' : '') + (warn ? ' warn' : '')}
+                    <button type="button" class={'ev' + (t.status === 'done' ? ' done' : '') + (warn ? ' warn' : '') + (pv ? ' resizing' : '')}
                       draggable={mode === 'plan'}
                       onDragStart={(e: DragEvent) => { (window as any).__drag = t.id; e.dataTransfer!.setData('text/plain', t.id); e.dataTransfer!.effectAllowed = 'move'; }}
                       onDragEnd={() => { (window as any).__drag = undefined; setHover(null); }}
@@ -149,10 +170,10 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
                       style={{ top: top(st) + 1 + 'px', height: hgt + 'px', left: `calc(${lane * w}% + 3px)`, width: `calc(${w}% - 6px)`, background: c.bg, color: c.fg, flexDirection: mode === 'today' ? 'row' : 'column', alignItems: mode === 'today' ? 'center' : 'stretch' }}>
                       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
                         <span class="tt" style={{ whiteSpace: hgt < 56 ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.title}</span>
-                        {(hgt >= 56 || (mode === 'today' && hgt >= 36)) && <span class="tm">{hm(st)} – {hm(en)}</span>}
+                        {(pv || hgt >= 56 || (mode === 'today' && hgt >= 36)) && <span class="tm">{hm(st)} – {hm(en)}</span>}
                       </span>
                       {mode === 'today' && <span class="statuspill" style={{ color: STATUS_COLOR[t.status] }}>{STATUS_LABEL[t.status]}</span>}
-                      {mode === 'plan' && <span class="rz" onPointerDown={startResize(t) as any} aria-hidden="true" />}
+                      {handles('t' + t.id, new Date(t.start_at!).getTime(), new Date(t.end_at!).getTime(), d, (ns, ne) => updateTask(t.id, { start_at: new Date(ns).toISOString(), end_at: new Date(ne).toISOString() }), hgt >= 30)}
                     </button>
                   );
                 })}
