@@ -100,7 +100,7 @@ function App() {
   }
 
   return (
-    <div class="app">
+    <div class="app app-m">
       <header class="m-header">
         <div>
           <div class="muted" style={{ fontSize: '13px', fontWeight: 500 }}>{longDate(new Date())}</div>
@@ -109,7 +109,7 @@ function App() {
         <button type="button" class="btn btn-icon btn-ghost" aria-label="Réglages" onClick={() => go('settings')} style={{ width: '44px', height: '44px' }}><Icon name="gear" size={22} /></button>
       </header>
       {offline}
-      <main class="m-main">
+      <main class="m-main" id="m-main">
         {route === 'today' && <Today desktop={false} onBusy={setBusyEdit} />}
         {route === 'inbox' && <Inbox desktop={false} />}
         {route === 'plan' && <PlanMobile onBusy={setBusyEdit} />}

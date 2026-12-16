@@ -80,12 +80,14 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .filterbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 24px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .m-header { padding: calc(20px + env(safe-area-inset-top)) 20px 12px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .m-header h1 { margin: 4px 0 0; font-size: 26px; font-weight: 700; }
-.m-main { flex: 1; padding: 0 16px calc(110px + env(safe-area-inset-bottom)); }
-.bottomnav { position: fixed; left: 0; right: 0; bottom: 0; padding-bottom: env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(3, 1fr); z-index: 30; }
+.app-m { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; position: relative; }
+.app-m .m-header { flex: none; }
+.m-main { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 16px 96px; }
+.bottomnav { flex: none; position: relative; padding-bottom: env(safe-area-inset-bottom); background: var(--surface); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(3, 1fr); z-index: 30; }
 .bottomnav button { height: 68px; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .bottomnav button[aria-current="page"] { color: var(--accent-hover-border); }
 :root[data-theme="light"] .bottomnav button[aria-current="page"] { color: var(--accent); }
-.fab { position: fixed; right: 20px; bottom: calc(92px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border: 0; border-radius: 18px; background: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(79,70,229,0.35); display: grid; place-items: center; z-index: 31; }
+.fab { position: absolute; right: 20px; bottom: calc(92px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border: 0; border-radius: 18px; background: var(--accent); color: #fff; box-shadow: 0 6px 16px rgba(79,70,229,0.35); display: grid; place-items: center; z-index: 31; }
 
 /* Cartes */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
@@ -132,10 +134,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 92%; background: var(--surface); border-radius: 16px 16px 0 0; padding: 16px 16px calc(20px + env(safe-area-inset-bottom)); overflow: auto; display: flex; flex-direction: column; gap: 14px; z-index: 51; }
 .overlay.center { align-items: center; justify-content: center; }
 .dialog { width: 420px; max-width: calc(100% - 32px); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(100px + env(safe-area-inset-bottom)); z-index: 60; background: var(--accent-soft); color: var(--accent-strong); border: 1px solid var(--accent-border); border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 500; display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px); }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(100px + env(safe-area-inset-bottom)); z-index: 60; background: var(--accent-soft); color: var(--accent-strong); border: 1px solid var(--accent-border); border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 500; display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px); }
 .toast.error { background: var(--danger-bg); color: var(--danger); border-color: var(--danger); }
 .toast button { border: 0; background: transparent; color: inherit; font-weight: 700; }
-@media (min-width: 768px) { .toast { bottom: 24px; } }
+@media (min-width: 768px) { .toast { bottom: 24px; left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: 520px; } }
+.toast > span { flex: 1; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 

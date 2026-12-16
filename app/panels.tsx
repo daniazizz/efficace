@@ -22,7 +22,7 @@ function Shell({ title, onClose, children }: { title: string; onClose: () => voi
   );
 }
 
-const ESTIMATES = [15, 30, 45, 60, 90, 120, 180, 240];
+const ESTIMATES = Array.from({ length: 32 }, (_, i) => (i + 1) * 15); // 15 min à 8 h, par pas de 15
 
 export function TaskDetail({ id }: { id: string }) {
   const s = useStore();
@@ -52,8 +52,8 @@ export function TaskDetail({ id }: { id: string }) {
         <ProjectPicker value={t.project_id} onChange={(pid) => updateTask(id, { project_id: pid })} />
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-        <label class="field">Durée estimée
-          <select class="input" value={String(t.estimate_min || '')} onChange={(e: any) => updateTask(id, { estimate_min: e.target.value ? Number(e.target.value) : null })}>
+        <label class="field">Durée
+          <select class="input" value={String(t.start_at && t.end_at ? Math.max(15, Math.round((new Date(t.end_at).getTime() - new Date(t.start_at).getTime()) / 900000) * 15) : (t.estimate_min || ''))} onChange={(e: any) => { const m = e.target.value ? Number(e.target.value) : null; const p: Partial<Task> = { estimate_min: m }; if (m && t.start_at) p.end_at = new Date(new Date(t.start_at).getTime() + m * 60000).toISOString(); updateTask(id, p); }}>
             <option value="">Non estimée</option>
             {ESTIMATES.map(m => <option value={String(m)}>{fmtDur(m)}</option>)}
           </select>
@@ -78,7 +78,7 @@ export function TaskDetail({ id }: { id: string }) {
       </label>
       {st && en && (
         <div class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
-          <Icon name="cal" /><span style={{ flex: 1 }}>{longDate(st)}, {hm(st)} – {hm(en)}</span>
+          <Icon name="cal" /><span style={{ flex: 1 }}>{longDate(st)}, {hm(st)} – {hm(en)} <span class="muted">({fmtDur(Math.round((en.getTime() - st.getTime()) / 60000))})</span></span>
           <button type="button" class="btn" onClick={() => updateTask(id, { start_at: null, end_at: null })}>Retirer du calendrier</button>
         </div>
       )}
