@@ -2,7 +2,7 @@
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Task, Busy, Rule, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour, ALERTS, alertLabel, wd, DAY_LONG, Series, DAY_ALERTS, dayAlertLabel } from './lib';
-import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException, closeTask, plannedMin, saveRule, deleteRule, createTask, saveSeries, removeSeries } from './store';
+import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException, closeTask, plannedMin, saveRule, deleteRule, createTask, saveSeries, removeSeries, saveEvent, removeEvent } from './store';
 import { Icon, ProjectPicker, useMedia } from './ui';
 
 function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: any }) {
@@ -334,6 +334,7 @@ export function AddHere() {
       </label>
       <button type="button" class="btn btn-primary" onClick={add}><Icon name="plus" /> Ajouter la tâche (1 h)</button>
       <button type="button" class="btn" onClick={async () => { const pid = s.filter !== 'all' && s.filter !== 'none' && s.filter !== 'carried' ? s.filter : null; const row = await createTask({ title: title.trim() || 'Nouvelle tâche', project_id: pid, day_date: isoDay(start) } as any); close(); if (row && !title.trim()) set({ detail: row.id }); }}>Ajouter pour la journée (sans heure)</button>
+      <button type="button" class="btn" onClick={() => set({ addHere: null, eventDialog: { date: isoDay(start) } })}><Icon name="sun" /> Événement (vacances, jour férié…)</button>
       <button type="button" class="btn" onClick={() => set({ addHere: null, seriesDialog: { weekday: wd(start) + 1, start: t0, end: t1 } })}>
         <Icon name="cal" /> Tâche récurrente chaque {DAY_LONG[wd(start)]}
       </button>
@@ -434,6 +435,40 @@ export function SeriesDialog() {
       <button type="button" class="btn btn-primary" onClick={save}>Enregistrer</button>
       {se && <div class="muted" style={{ fontSize: '12px' }}>Enregistrer met à jour les occurrences à venir qui ne sont pas encore faites.</div>}
       {se && <button type="button" class="btn btn-danger" onClick={async () => { if (confirm(`Arrêter « ${se.title} » ? Les occurrences à venir seront retirées.`)) { await removeSeries(se.id); close(); } }}><Icon name="trash" /> Arrêter la répétition</button>}
+    </Shell>
+  );
+}
+
+// Créer ou modifier un événement sur un ou plusieurs jours.
+export function EventDialog() {
+  const s = useStore();
+  const d = s.eventDialog!;
+  const ev = d.ev;
+  const [title, setTitle] = useState(ev?.title || '');
+  const [from, setFrom] = useState(ev?.start_date || d.date || isoDay(new Date()));
+  const [to, setTo] = useState(ev?.end_date || d.date || isoDay(new Date()));
+  const [noWork, setNoWork] = useState(ev ? !!ev.skip_work : true);
+  const [err, setErr] = useState('');
+  const close = () => set({ eventDialog: null });
+  const save = async () => {
+    if (!title.trim()) return setErr('Donne-lui un nom.');
+    if (to < from) return setErr('La fin doit suivre le début.');
+    if (await saveEvent(ev?.id || null, { title: title.trim(), start_date: from, end_date: to, skip_work: noWork })) close();
+  };
+  return (
+    <Shell title={ev ? 'Événement' : 'Nouvel événement'} onClose={close}>
+      <label class="field">Nom<input class="input" value={title} placeholder="Vacances, Noël…" maxLength={120} onInput={(e: any) => setTitle(e.target.value)} /></label>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+        <label class="field">Du<input class="input" type="date" value={from} onChange={(e: any) => { setFrom(e.target.value); if (e.target.value > to) setTo(e.target.value); }} /></label>
+        <label class="field">Au<input class="input" type="date" value={to} min={from} onChange={(e: any) => setTo(e.target.value)} /></label>
+      </div>
+      <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px' }}>
+        <input type="checkbox" checked={noWork} onChange={(e: any) => setNoWork(e.target.checked)} /> Pas de travail ces jours-là
+      </label>
+      <div class="muted" style={{ fontSize: '13px' }}>{noWork ? 'Les créneaux indisponibles (travail…) sont retirés ces jours-là, et reviennent si tu supprimes l’événement.' : 'Le travail reste dans l’agenda ces jours-là.'}</div>
+      {err && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{err}</div>}
+      <button type="button" class="btn btn-primary" onClick={save}>Enregistrer</button>
+      {ev && <button type="button" class="btn btn-danger" onClick={async () => { if (confirm(`Supprimer « ${ev.title} » ?`)) { await removeEvent(ev.id); close(); } }}><Icon name="trash" /> Supprimer l’événement</button>}
     </Shell>
   );
 }

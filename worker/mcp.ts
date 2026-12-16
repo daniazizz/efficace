@@ -1,6 +1,7 @@
 // Efficace : serveur MCP (Streamable HTTP, sans état) + OAuth 2.1 (PKCE, enregistrement dynamique).
 // Claude s'y connecte comme connecteur personnalisé : https://<app>/mcp
 import { createSeries, updateSeries, deleteSeries } from './series';
+import { createEvent, updateEvent, deleteEvent, listEvents } from './events';
 import { Env, json, now, uid, getSetting, verifyPassword, carryOver, cleanTask, COLORS } from './api';
 
 const TZ = 'Europe/Brussels';
@@ -230,7 +231,7 @@ const TOOLS: Tool[] = [
       const planned = await tasksBetween(env, day, addDaysLocal(day, 1));
       const inbox: any = await env.DB.prepare("SELECT count(*) n FROM tasks WHERE start_at IS NULL AND day_date IS NULL AND status != 'done' AND deleted_at IS NULL").first();
       const carried = (await env.DB.prepare("SELECT * FROM tasks WHERE carried_over = 1 AND status != 'done' AND deleted_at IS NULL").all()).results as any[];
-      return { date: day, now_brussels: utcToLocal(new Date().toISOString()), planned: await views(env, planned), unavailable: await busyBetween(env, day, 1), inbox_count: inbox.n, unfinished_returned: await views(env, carried) };
+      return { date: day, now_brussels: utcToLocal(new Date().toISOString()), events: (await listEvents(env, day, day)).map(e => e.title), planned: await views(env, planned), unavailable: await busyBetween(env, day, 1), inbox_count: inbox.n, unfinished_returned: await views(env, carried) };
     } },
   { name: 'list_tasks', readOnly: true, description: 'Liste des tâches. view = inbox (non planifiées), day (un jour), week (semaine du lundi au dimanche contenant date), unfinished (revenues avec l’étiquette Non terminée), done (clôturées entre from et to), trash (corbeille), search (titre ou notes contenant query).',
     inputSchema: { type: 'object', properties: { view: { type: 'string', enum: ['inbox', 'day', 'week', 'unfinished', 'done', 'trash', 'search'] }, date: str('Jour AAAA-MM-JJ pour day et week (par défaut aujourd’hui).'), from: str('Début AAAA-MM-JJ pour done.'), to: str('Fin AAAA-MM-JJ incluse pour done.'), project: str('Filtrer par nom de projet, ou Général.'), query: str('Texte à chercher pour search.') }, required: ['view'] },
@@ -365,6 +366,18 @@ const TOOLS: Tool[] = [
     } },
   { name: 'delete_recurring_task', destructive: true, description: 'Arrête une tâche récurrente : supprime la série et ses occurrences à venir non faites (les passées et les faites restent).', inputSchema: { type: 'object', properties: { series_id: str('Id.') }, required: ['series_id'] },
     run: async (a, env) => { await deleteSeries(env, a.series_id); return { deleted: a.series_id }; } },
+  { name: 'list_events', readOnly: true, description: 'Événements sur un ou plusieurs jours (vacances, jours fériés…), mis en évidence dans l’agenda.', inputSchema: { type: 'object', properties: { from: str('AAAA-MM-JJ (optionnel).'), to: str('AAAA-MM-JJ (optionnel).') } },
+    run: async (a, env) => ({ events: (await listEvents(env, a.from, a.to)).map(e => ({ id: e.id, title: e.title, from: e.start_date, to: e.end_date, no_work: !!e.skip_work })) }) },
+  { name: 'save_event', description: 'Crée ou modifie un événement sur un ou plusieurs jours (ex. Vacances annuelles du 2026-12-28 au 2026-12-31, Noël le 2026-12-25). no_work (par défaut true) supprime les créneaux indisponibles (le travail) ces jours-là ; ils reviennent si l’événement est supprimé. Sans event_id : création.',
+    inputSchema: { type: 'object', properties: { event_id: str('Id pour modifier.'), title: str('Nom.'), from: str('Premier jour AAAA-MM-JJ.'), to: str('Dernier jour AAAA-MM-JJ (par défaut = from).'), no_work: { type: 'boolean' }, notes: str('') } },
+    run: async (a, env) => {
+      const b: any = {}; if (a.title !== undefined) b.title = a.title; if (a.from) b.start_date = a.from; if (a.to) b.end_date = a.to; if (a.no_work !== undefined) b.skip_work = a.no_work; if (a.notes !== undefined) b.notes = a.notes;
+      if (a.event_id) return { updated: await updateEvent(env, a.event_id, b) };
+      if (b.start_date && !b.end_date) b.end_date = b.start_date;
+      return { created: await createEvent(env, b) };
+    } },
+  { name: 'delete_event', destructive: true, description: 'Supprime un événement (le travail revient ces jours-là s’il avait été retiré par l’événement).', inputSchema: { type: 'object', properties: { event_id: str('Id.') }, required: ['event_id'] },
+    run: async (a, env) => { await deleteEvent(env, a.event_id); return { deleted: a.event_id }; } },
   { name: 'get_stats', readOnly: true, description: 'Analyses sur une période : tâches clôturées, temps réellement passé, réel vs prévu, répartition par projet et par jour. period = week (semaine de date), month (mois de date) ou custom (from/to).',
     inputSchema: { type: 'object', properties: { period: { type: 'string', enum: ['week', 'month', 'custom'] }, date: str('Jour de référence AAAA-MM-JJ.'), from: str('AAAA-MM-JJ (custom).'), to: str('AAAA-MM-JJ inclus (custom).') } },
     run: async (a, env) => {

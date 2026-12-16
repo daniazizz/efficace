@@ -209,6 +209,7 @@ export function Today({ desktop, onBusy }: { desktop: boolean; onBusy: (b: Busy)
             return (
               <button type="button" class="daychip" aria-pressed={on} onClick={() => pickDay(d)} ref={(el) => { if (el && on) el.scrollIntoView({ block: 'nearest', inline: 'center' }); }}>
                 <span class="n">{isT ? 'Auj.' : DAY_SHORT[(d.getDay() + 6) % 7]}</span><span class="d">{d.getDate()}</span>
+                {s.events.some(e => e.start_date <= isoDay(d) && e.end_date >= isoDay(d)) && <span class="ev-dot" aria-label="Événement" />}
               </button>
             );
           })}
@@ -277,6 +278,18 @@ export function Settings({ theme, setTheme }: { theme: string; setTheme: (t: str
       </>)}
 
       {section('Notifications', <Notifications />)}
+
+      {section('Événements', <>
+        <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Vacances, jours fériés… Un ou plusieurs jours, mis en évidence dans l’agenda. Par défaut, le travail est retiré ces jours-là.</p>
+        {s.events.filter(e => e.end_date >= isoDay(new Date())).map(e => (
+          <button type="button" class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', textAlign: 'left', background: 'var(--bg)', font: 'inherit', color: 'inherit', cursor: 'pointer' }} onClick={() => set({ eventDialog: { ev: e } })}>
+            <span class="dot" style={{ width: '10px', height: '10px', background: '#F59E0B' }} />
+            <span style={{ flex: 1, minWidth: 0 }}><span style={{ fontWeight: 600 }}>{e.title}</span><span class="muted" style={{ display: 'block', fontSize: '13px' }}>{evRange(e.start_date, e.end_date)}{e.skip_work ? ' · sans travail' : ''}</span></span>
+            <Icon name="right" />
+          </button>
+        ))}
+        <button type="button" class="btn" onClick={() => set({ eventDialog: {} })}><Icon name="plus" /> Ajouter un événement</button>
+      </>)}
 
       {section('Tâches récurrentes', <>
         <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Des tâches normales, avec leur projet, recréées chaque semaine ou chaque mois : coiffeur, facturation… Sur téléphone, tu peux aussi toucher une case vide de l’agenda.</p>
@@ -403,3 +416,6 @@ function Notifications() {
     )}
   </>;
 }
+
+const fmtDay = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return longDate(new Date(y, m - 1, dd)); };
+export const evRange = (a: string, b: string) => a === b ? fmtDay(a) : `du ${fmtDay(a).toLowerCase()} au ${fmtDay(b).toLowerCase()}`;

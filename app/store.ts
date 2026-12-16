@@ -1,6 +1,6 @@
 // État global minimal + actions avec mise à jour optimiste.
 import { useEffect, useState } from 'preact/hooks';
-import { api, Task, Project, Rule, Exc, Series, startOfWeek, addDays, isoDay, ApiError } from './lib';
+import { api, Task, Project, Rule, Exc, Series, Ev, startOfWeek, addDays, isoDay, ApiError } from './lib';
 
 export type Toast = { text: string; undo?: () => void; error?: boolean } | null;
 export type State = {
@@ -20,6 +20,8 @@ export type State = {
   alert1Default: number; alert2Default: number; dayAlertDefault: number;
   ruleDialog: { rule?: Rule; weekday?: number; start?: string; end?: string } | null;
   series: Series[];
+  events: Ev[];
+  eventDialog: { ev?: Ev; date?: string } | null;
   seriesDialog: { series?: Series; task?: Task; weekday?: number; start?: string; end?: string } | null;
   addHere: string | null; // début (ISO) d'un créneau vide touché dans la grille
 };
@@ -28,7 +30,7 @@ let state: State = {
   authed: null, projects: [], tasks: {}, rules: [], excs: [], gridStart: 5, gridEnd: 24,
   week: startOfWeek(new Date()), filter: 'all', selected: null, detail: null, toast: null,
   carriedBannerClosed: false, offline: !navigator.onLine, closing: null,
-  alert1Default: 15, alert2Default: -1, dayAlertDefault: 600, ruleDialog: null, addHere: null, series: [], seriesDialog: null,
+  alert1Default: 15, alert2Default: -1, dayAlertDefault: 600, ruleDialog: null, addHere: null, series: [], seriesDialog: null, events: [], eventDialog: null,
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -71,14 +73,14 @@ export async function logout(all = false) {
 
 export async function loadAll() {
   try {
-    const [projects, unplanned, rb, settings, series] = await Promise.all([
+    const [projects, unplanned, rb, settings, series, events] = await Promise.all([
       api<Project[]>('/projects?archived=1'), api<Task[]>('/tasks?unplanned=1'),
       api<{ rules: Rule[]; exceptions: Exc[] }>('/busy-rules'), api<{ grid_start: number; grid_end: number; alert1_default: number; alert2_default: number; day_alert_default: number }>('/settings'),
-      api<Series[]>('/series'),
+      api<Series[]>('/series'), api<Ev[]>('/events'),
     ]);
     // Les tâches non planifiées font foi : on retire celles qui ne le sont plus.
     set(s => { const t: Record<string, Task> = {}; Object.values(s.tasks).forEach(x => { if (x.start_at || x.day_date) t[x.id] = x; }); unplanned.forEach(x => (t[x.id] = x)); return { tasks: t }; });
-    set({ projects, series, rules: rb.rules, excs: rb.exceptions, gridStart: settings.grid_start, gridEnd: settings.grid_end, alert1Default: settings.alert1_default, alert2Default: settings.alert2_default, dayAlertDefault: settings.day_alert_default ?? 600 });
+    set({ projects, series, events, rules: rb.rules, excs: rb.exceptions, gridStart: settings.grid_start, gridEnd: settings.grid_end, alert1Default: settings.alert1_default, alert2Default: settings.alert2_default, dayAlertDefault: settings.day_alert_default ?? 600 });
     await loadWeek(get().week);
     const today = startOfWeek(new Date());
     if (today.getTime() !== get().week.getTime()) await loadWeek(today);
@@ -196,3 +198,15 @@ export async function removeSeries(id: string) {
     set(s => { const t = { ...s.tasks }; Object.values(t).forEach(x => { if (x.series_id === id && x.status !== 'done' && x.start_at && new Date(x.start_at) >= new Date()) delete t[x.id]; }); return { tasks: t, series: s.series.filter(x => x.id !== id) }; });
   } catch (e) { fail(e); }
 }
+
+// Événements (vacances, jours fériés…) : peuvent retirer le travail ces jours-là, d'où le rechargement des créneaux.
+export async function saveEvent(id: string | null, body: any) {
+  try {
+    await api(id ? `/events/${id}` : '/events', { method: id ? 'PATCH' : 'POST', body });
+    set({ events: await api<Ev[]>('/events') }); await reloadBusy(); return true;
+  } catch (e) { fail(e); return false; }
+}
+export async function removeEvent(id: string) {
+  try { await api(`/events/${id}`, { method: 'DELETE' }); set(s => ({ events: s.events.filter(x => x.id !== id) })); await reloadBusy(); } catch (e) { fail(e); }
+}
+export const eventsOn = (events: Ev[], day: string) => events.filter(e => e.start_date <= day && e.end_date >= day);

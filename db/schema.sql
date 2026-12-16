@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS busy_exceptions (
   kind TEXT NOT NULL,
   start_time TEXT,
   end_time TEXT,
+  source TEXT,
   UNIQUE(rule_id, date)
 );
 
@@ -108,3 +109,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_series ON tasks(series_id, series_da
 -- Tâches pour la journée (sans heure) :
 -- ALTER TABLE tasks ADD COLUMN day_date TEXT;
 CREATE INDEX IF NOT EXISTS idx_tasks_day ON tasks(day_date);
+-- Événements (vacances, jours fériés) :
+-- ALTER TABLE busy_exceptions ADD COLUMN source TEXT;  -- id de l'événement qui a supprimé le créneau
+CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', start_date TEXT NOT NULL, end_date TEXT NOT NULL, skip_work INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);

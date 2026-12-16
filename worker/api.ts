@@ -2,6 +2,7 @@
 import { vapid, sendAll, validAlert } from './push';
 import { generateSeries, createSeries, updateSeries, deleteSeries } from './series';
 import { todayLocal, utcToLocal } from './mcp';
+import { createEvent, updateEvent, deleteEvent, listEvents } from './events';
 export interface Env { DB: D1Database }
 type D1Database = any;
 
@@ -190,6 +191,13 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     }
     return json({ ok: true });
   }
+
+  // Événements (vacances, jours fériés…)
+  if (p === '/events' && m === 'GET') return json(await listEvents(env, url.searchParams.get('from'), url.searchParams.get('to')));
+  if (p === '/events' && m === 'POST') { try { return json(await createEvent(env, await body()), 201); } catch (e: any) { return err('invalid', e.message); } }
+  const em = p.match(/^\/events\/([\w-]+)$/);
+  if (em && m === 'PATCH') { try { return json(await updateEvent(env, em[1], await body())); } catch (e: any) { return err('invalid', e.message); } }
+  if (em && m === 'DELETE') { await deleteEvent(env, em[1]); return json({ ok: true }); }
 
   // Tâches récurrentes
   if (p === '/series' && m === 'GET') return json((await env.DB.prepare('SELECT * FROM task_series ORDER BY title').all()).results);

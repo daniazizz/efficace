@@ -9,6 +9,7 @@ export type Project = { id: string; name: string; color: string; position: numbe
 export type Rule = { id: string; label: string; weekdays: string; start_time: string; end_time: string; alert_min?: number | null };
 export type Exc = { id: string; rule_id: string; date: string; kind: 'skip' | 'override'; start_time: string | null; end_time: string | null };
 export type Series = { id: string; title: string; notes: string; project_id: string | null; freq: 'weekly' | 'monthly'; month_day: number | null; weekdays: string; start_time: string; end_time: string; alert1_min: number | null; alert2_min: number | null };
+export type Ev = { id: string; title: string; notes: string; start_date: string; end_date: string; skip_work: number };
 export type Busy = { rule: Rule; date: string; start: Date; end: Date; exception: boolean };
 
 export class ApiError extends Error { status: number; constructor(m: string, s: number) { super(m); this.status = s; } }

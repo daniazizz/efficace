@@ -2,7 +2,7 @@
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addDays, sameDay, hoursOf, hm, DAY_SHORT, DAY_LONG, roundQ, atHour, busyFor, lanes, pc, Task, Busy, isoDay } from './lib';
-import { useStore, get, set, updateTask, createTask, nextStatus, busyException } from './store';
+import { useStore, get, set, updateTask, createTask, nextStatus, busyException, eventsOn } from './store';
 import { projectOf, useNow, matchFilter, useMedia } from './ui';
 
 type Props = {
@@ -29,6 +29,7 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
   const dayIso = dayList.map(isoDay);
   const allDay = Object.values(s.tasks).filter(t => t.day_date && dayIso.includes(t.day_date) && (mode === 'today' || matchFilter(s.filter === 'carried' ? 'all' : s.filter, t)))
     .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || a.title.localeCompare(b.title));
+  const evDays = dayIso.map(di => eventsOn(s.events, di));
 
   // Défile jusqu'à l'heure actuelle (ou 7:00) à l'ouverture.
   useEffect(() => {
@@ -124,18 +125,19 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
           <div class="wk-head" style={{ gridTemplateColumns: cols }}>
             <div />
             {dayList.map(d => (
-              <div class={'dayhead' + (sameDay(d, now) ? ' is-today' : '')}>
+              <div class={'dayhead' + (sameDay(d, now) ? ' is-today' : '') + (eventsOn(s.events, isoDay(d)).length ? ' is-event' : '')}>
                 <span class="n">{DAY_SHORT[(d.getDay() + 6) % 7]}</span>
                 <span class={'d' + (sameDay(d, now) ? ' today' : '')}>{d.getDate()}</span>
               </div>
             ))}
           </div>
         )}
-        {allDay.length > 0 && (
+        {(allDay.length > 0 || evDays.some(x => x.length)) && (
           <div class="allday" style={{ gridTemplateColumns: cols }}>
             <div class="allday-l">Journée</div>
-            {dayIso.map(di => (
-              <div class={'allday-c' + (mode === 'plan' && di === isoDay(now) ? ' is-today' : '')}>
+            {dayIso.map((di, i) => (
+              <div class={'allday-c' + (mode === 'plan' && di === isoDay(now) ? ' is-today' : '') + (evDays[i].length ? ' is-event' : '')}>
+                {evDays[i].map(e => <button type="button" class="ev-event" onClick={() => set({ eventDialog: { ev: e } })} aria-label={`Événement : ${e.title}`}>{e.title}</button>)}
                 {allDay.filter(t => t.day_date === di).map(t => {
                   const c = pc(projectOf(s.projects, t.project_id).color);
                   return <button type="button" class={'ev-day' + (t.status === 'done' ? ' done' : '')} style={{ background: c.bg, color: c.fg }}
@@ -154,7 +156,7 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
             const laid = lanes(dayTasks.map(t => ({ t, s: new Date(t.start_at!).getTime(), e: new Date(t.end_at!).getTime() })));
             const we = (d.getDay() + 6) % 7 >= 5;
             return (
-              <div class={'daycol' + (we ? ' we' : '') + (hover?.day === i ? ' over' : '') + (mode === 'plan' && sameDay(d, now) ? ' is-today' : '')}
+              <div class={'daycol' + (we ? ' we' : '') + (hover?.day === i ? ' over' : '') + (mode === 'plan' && sameDay(d, now) ? ' is-today' : '') + (eventsOn(s.events, isoDay(d)).length ? ' is-event' : '')}
                 onDragOver={onDragOver(i) as any} onDragLeave={() => setHover(null)} onDrop={onDrop(i) as any}>
                 {hours.map(hh => (
                   <button type="button" class="cell" style={{ height: hourH + 'px' }} tabIndex={-1}

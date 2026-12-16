@@ -197,3 +197,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .dayhead.is-today { box-shadow: inset 0 3px 0 var(--accent); }
 .dayhead.is-today .n { color: var(--accent-strong); }
 [data-theme="light"] .dayhead.is-today, [data-theme="light"] .allday-c.is-today, [data-theme="light"] .daycol.is-today { background-color: color-mix(in srgb, var(--accent) 5%, transparent); }
+
+/* Événements (vacances, jours fériés) : chip ambrée et jour teinté d'ambre */
+.ev-event { border: 0; border-radius: 6px; padding: 3px 6px; font: inherit; font-size: 12px; font-weight: 700; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; background: #F59E0B; color: #1F1300; }
+.dayhead.is-event, .allday-c.is-event, .daycol.is-event { background-color: color-mix(in srgb, #F59E0B 9%, transparent); }
+.dayhead.is-event .n { color: #F59E0B; }
+.dayhead.is-today.is-event, .allday-c.is-today.is-event, .daycol.is-today.is-event { background-color: color-mix(in srgb, #F59E0B 10%, color-mix(in srgb, var(--accent) 7%, transparent)); }
+.daychip .ev-dot { width: 6px; height: 6px; border-radius: 50%; background: #F59E0B; margin-top: 2px; }
+[data-theme="light"] .dayhead.is-event .n { color: #B45309; }

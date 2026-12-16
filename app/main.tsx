@@ -6,7 +6,7 @@ import { Busy, addDays, startOfWeek, weekLabel, longDate } from './lib';
 import { useStore, set, get, checkSession, goWeek, loadAll } from './store';
 import { Icon, Logo, ToastView, ProjectFilters, useMedia } from './ui';
 import { Login, Inbox, PlanDesktop, PlanMobile, Today, Settings } from './views';
-import { TaskDetail, BusyEditor, CloseDialog, RuleDialog, AddHere, SeriesDialog } from './panels';
+import { TaskDetail, BusyEditor, CloseDialog, RuleDialog, AddHere, SeriesDialog, EventDialog } from './panels';
 import { Stats } from './stats';
 
 type Route = 'inbox' | 'plan' | 'today' | 'stats' | 'settings';
@@ -70,6 +70,7 @@ function App() {
     {s.addHere && <AddHere />}
     {s.ruleDialog && <RuleDialog key={JSON.stringify(s.ruleDialog)} />}
     {s.seriesDialog && <SeriesDialog key={JSON.stringify(s.seriesDialog)} />}
+    {s.eventDialog && <EventDialog key={JSON.stringify(s.eventDialog)} />}
     <ToastView />
   </>;
 
@@ -87,6 +88,7 @@ function App() {
               <button type="button" class="btn btn-icon" aria-label="Semaine suivante" onClick={() => goWeek(addDays(s.week, 7))}><Icon name="right" /></button>
               <div style={{ fontSize: '16px', fontWeight: 600, padding: '0 8px' }}>{weekLabel(s.week)}</div>
               <button type="button" class="btn" onClick={() => goWeek(startOfWeek(new Date()))}>Aujourd’hui</button>
+              <button type="button" class="btn" onClick={() => set({ eventDialog: {} })}><Icon name="plus" /> Événement</button>
             </>}
             <button type="button" class="btn btn-icon" aria-label="Réglages" aria-current={route === 'settings' ? 'page' : undefined} onClick={() => go('settings')}><Icon name="gear" /></button>
           </div>
