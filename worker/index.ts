@@ -1,5 +1,6 @@
 // Point d'entrée : API sous /api, sinon les fichiers de l'app (embarqués au build).
 import { handleApi, Env } from './api';
+import { handleOAuth, handleMcp } from './mcp';
 // @ts-ignore généré par scripts/build.mjs
 import { ASSETS } from './assets.generated';
 
@@ -12,6 +13,11 @@ const SECURITY = {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    if (url.pathname === '/mcp') return handleMcp(req, env, url);
+    if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/.well-known/')) {
+      const r = await handleOAuth(req, env, url);
+      if (r) return r;
+    }
     if (url.pathname.startsWith('/api/')) return handleApi(req, env);
     const path = url.pathname === '/' ? '/index.html' : url.pathname;
     const a = ASSETS[path] || (!path.includes('.') ? ASSETS['/index.html'] : null);

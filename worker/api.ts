@@ -6,11 +6,11 @@ const COOKIE = 'efficace_session';
 const YEAR = 365 * 24 * 3600;
 const enc = new TextEncoder();
 
-const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
+export const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
-const err = (code: string, message: string, status = 400) => json({ error: { code, message } }, status);
-const now = () => new Date().toISOString();
-const uid = () => crypto.randomUUID();
+export const err = (code: string, message: string, status = 400) => json({ error: { code, message } }, status);
+export const now = () => new Date().toISOString();
+export const uid = () => crypto.randomUUID();
 
 function b64(buf: ArrayBuffer | Uint8Array) {
   const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
@@ -24,11 +24,11 @@ function unb64(s: string) {
   return u;
 }
 
-async function getSetting(env: Env, key: string): Promise<string | null> {
+export async function getSetting(env: Env, key: string): Promise<string | null> {
   const r = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first();
   return r ? (r as any).value : null;
 }
-async function setSetting(env: Env, key: string, value: string) {
+export async function setSetting(env: Env, key: string, value: string) {
   await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(key, value).run();
 }
 
@@ -38,7 +38,7 @@ export async function hashPassword(pw: string, saltB?: Uint8Array) {
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256);
   return `pbkdf2$100000$${b64(salt)}$${b64(bits)}`;
 }
-async function verifyPassword(pw: string, stored: string) {
+export async function verifyPassword(pw: string, stored: string) {
   const [, , salt] = stored.split('$');
   const h = await hashPassword(pw, unb64(salt));
   if (h.length !== stored.length) return false;
@@ -57,7 +57,7 @@ async function makeCookie(env: Env) {
   const sig = await hmac(secret, payload);
   return `${COOKIE}=${payload}.${sig}; Path=/; Max-Age=${YEAR}; HttpOnly; Secure; SameSite=Lax`;
 }
-async function checkSession(req: Request, env: Env) {
+export async function checkSession(req: Request, env: Env) {
   const m = (req.headers.get('cookie') || '').match(new RegExp(`${COOKIE}=([^;]+)`));
   if (!m) return false;
   const [payload, sig] = m[1].split('.');
@@ -72,7 +72,7 @@ async function checkSession(req: Request, env: Env) {
 }
 
 // Minuit à Bruxelles, en UTC ISO.
-function brusselsMidnightUTC(d = new Date()) {
+export function brusselsMidnightUTC(d = new Date()) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Brussels', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d);
   const g = (t: string) => Number(parts.find(p => p.type === t)!.value);
   const localAsUTC = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour') % 24, g('minute'));
@@ -80,21 +80,21 @@ function brusselsMidnightUTC(d = new Date()) {
   return new Date(Date.UTC(g('year'), g('month') - 1, g('day')) - offset).toISOString();
 }
 
-async function carryOver(env: Env) {
+export async function carryOver(env: Env) {
   const last = Number((await getSetting(env, 'last_carry')) || 0);
   if (Date.now() - last < 3600_000) return;
   await setSetting(env, 'last_carry', String(Date.now()));
   const cutoff = brusselsMidnightUTC();
   const t = now();
   await env.DB.prepare(`UPDATE tasks SET status='todo', start_at=NULL, end_at=NULL, carried_over=1, carried_over_at=?, updated_at=?
-    WHERE start_at IS NOT NULL AND end_at < ? AND status != 'done'`).bind(t, t, cutoff).run();
+    WHERE start_at IS NOT NULL AND end_at < ? AND status != 'done' AND deleted_at IS NULL`).bind(t, t, cutoff).run();
 }
 
 const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min'];
 const STATUSES = ['todo', 'planned', 'in_progress', 'done'];
-const COLORS = ['orange', 'blue', 'green', 'violet', 'pink', 'teal'];
+export const COLORS = ['orange', 'blue', 'green', 'violet', 'pink', 'teal'];
 
-function cleanTask(input: any, partial: boolean) {
+export function cleanTask(input: any, partial: boolean) {
   const out: any = {};
   for (const k of TASK_FIELDS) if (k in input) out[k] = input[k];
   if (!partial || 'title' in out) {
@@ -203,9 +203,9 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/tasks' && m === 'GET') {
     const q = url.searchParams;
     let r;
-    if (q.get('unplanned') === '1') r = await env.DB.prepare(`SELECT * FROM tasks WHERE start_at IS NULL AND status != 'done' ORDER BY priority DESC, (due_date IS NULL), due_date, position, created_at DESC`).all();
-    else if (q.get('carried') === '1') r = await env.DB.prepare(`SELECT * FROM tasks WHERE carried_over = 1 AND status != 'done' ORDER BY carried_over_at DESC`).all();
-    else if (q.get('from') && q.get('to')) r = await env.DB.prepare('SELECT * FROM tasks WHERE start_at IS NOT NULL AND start_at < ? AND end_at > ? ORDER BY start_at').bind(q.get('to'), q.get('from')).all();
+    if (q.get('unplanned') === '1') r = await env.DB.prepare(`SELECT * FROM tasks WHERE start_at IS NULL AND status != 'done' AND deleted_at IS NULL ORDER BY priority DESC, (due_date IS NULL), due_date, position, created_at DESC`).all();
+    else if (q.get('carried') === '1') r = await env.DB.prepare(`SELECT * FROM tasks WHERE carried_over = 1 AND status != 'done' AND deleted_at IS NULL ORDER BY carried_over_at DESC`).all();
+    else if (q.get('from') && q.get('to')) r = await env.DB.prepare('SELECT * FROM tasks WHERE start_at IS NOT NULL AND start_at < ? AND end_at > ? AND deleted_at IS NULL ORDER BY start_at').bind(q.get('to'), q.get('from')).all();
     else return err('invalid', 'Préciser unplanned, carried ou from/to.');
     return json(r.results);
   }
@@ -240,7 +240,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
     return json(await env.DB.prepare('SELECT * FROM tasks WHERE id = ?').bind(mm[1]).first());
   }
   if (mm && m === 'DELETE') {
-    await env.DB.prepare('DELETE FROM tasks WHERE id = ?').bind(mm[1]).run();
+    await env.DB.prepare('UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(now(), now(), mm[1]).run(); // corbeille
     return json({ ok: true });
   }
 
@@ -248,7 +248,7 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/stats' && m === 'GET') {
     const from = url.searchParams.get('from'), to = url.searchParams.get('to');
     if (!from || !to) return err('invalid', 'Préciser from et to.');
-    const r = await env.DB.prepare(`SELECT id, title, project_id, estimate_min, actual_min, start_at, end_at, done_at FROM tasks WHERE status = 'done' AND done_at >= ? AND done_at < ? ORDER BY done_at DESC`).bind(from, to).all();
+    const r = await env.DB.prepare(`SELECT id, title, project_id, estimate_min, actual_min, start_at, end_at, done_at FROM tasks WHERE status = 'done' AND done_at >= ? AND done_at < ? AND deleted_at IS NULL ORDER BY done_at DESC`).bind(from, to).all();
     return json(r.results);
   }
 

@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   carried_over INTEGER NOT NULL DEFAULT 0,
   carried_over_at TEXT,
   actual_min INTEGER,
+  deleted_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -76,3 +77,9 @@ INSERT OR IGNORE INTO settings (key, value) VALUES
 
 -- Migration 2 (si la table existait déjà) : ALTER TABLE tasks ADD COLUMN actual_min INTEGER;
 CREATE INDEX IF NOT EXISTS idx_tasks_done ON tasks(status, done_at);
+
+-- Migration 3 : corbeille + MCP (OAuth)
+-- ALTER TABLE tasks ADD COLUMN deleted_at TEXT;
+CREATE TABLE IF NOT EXISTS oauth_clients (client_id TEXT PRIMARY KEY, name TEXT, redirect_uris TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_codes (code TEXT PRIMARY KEY, client_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS oauth_tokens (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, client_id TEXT NOT NULL, expires INTEGER NOT NULL, created_at TEXT NOT NULL);
