@@ -6,8 +6,8 @@ Référence produit et design : le cahier des charges « Efficace » et la maque
 ## Pile
 
 - Interface : Preact + TypeScript (`app/`), compilée avec esbuild, thème sombre par défaut.
-- API : Cloudflare Pages en mode `_worker.js` (`worker/`), base Cloudflare D1 (`db/schema.sql`).
-- Hébergement : Cloudflare Pages, adresse `efficace.pages.dev`. Chaque push sur `main` déploie.
+- API et app : un seul Worker Cloudflare (`worker/`, construit dans `dist/_worker.js`), base Cloudflare D1 (`db/schema.sql`).
+- Hébergement : Cloudflare Workers (Workers Builds), adresse `efficace.dany1002008.workers.dev`. Chaque push sur `main` déploie.
 
 ## Commandes
 

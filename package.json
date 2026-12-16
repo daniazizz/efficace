@@ -4,7 +4,7 @@
   "description": "Efficace : capturer, planifier et exécuter ses tâches heure par heure.",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "node scripts/build.mjs && wrangler pages dev dist",
+    "dev": "node scripts/build.mjs && wrangler dev",
     "icons": "node scripts/icons.mjs",
     "hash-password": "node scripts/hash.mjs"
   },

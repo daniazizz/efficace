@@ -1,6 +1,8 @@
+# Efficace : Worker Cloudflare (app + API dans dist/_worker.js, construit par `npm run build`).
 name = "efficace"
-pages_build_output_dir = "dist"
+main = "dist/_worker.js"
 compatibility_date = "2024-11-01"
+workers_dev = true
 
 [[d1_databases]]
 binding = "DB"
