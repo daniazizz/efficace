@@ -112,7 +112,7 @@ function App() {
         <button type="button" class="btn btn-icon btn-ghost" aria-label="Réglages" onClick={() => go('settings')} style={{ width: '44px', height: '44px' }}><Icon name="gear" size={22} /></button>
       </header>
       {offline}
-      <main class="m-main" id="m-main">
+      <main class={route === 'today' ? 'm-main m-fill' : 'm-main'} id="m-main">
         {route === 'today' && <Today desktop={false} onBusy={setBusyEdit} />}
         {route === 'inbox' && <Inbox desktop={false} />}
         {route === 'plan' && <PlanMobile onBusy={setBusyEdit} />}

@@ -198,7 +198,7 @@ export function Today({ desktop, onBusy }: { desktop: boolean; onBusy: (b: Busy)
   const leftMin = todays.filter(t => t.status !== 'done').reduce((a, t) => a + Math.max(0, (new Date(t.end_at!).getTime() - Math.max(isToday ? now.getTime() : 0, new Date(t.start_at!).getTime())) / 60000), 0);
   const carriedToday = Object.values(s.tasks).filter(t => t.carried_over && t.carried_over_at && sameDay(new Date(t.carried_over_at), today) && !t.start_at);
   return (
-    <div style={{ maxWidth: desktop ? '760px' : undefined, margin: desktop ? '24px auto' : undefined, width: '100%', padding: desktop ? '0 24px' : 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
+    <div class={desktop ? '' : 'today-m'} style={{ maxWidth: desktop ? '760px' : undefined, margin: desktop ? '24px auto' : undefined, width: '100%', padding: desktop ? '0 24px' : 0, display: 'flex', flexDirection: 'column', gap: desktop ? '14px' : '10px' }}>
       {desktop && <div><div class="muted" style={{ fontSize: '13px', fontWeight: 500 }}>{longDate(day)}</div><h1 style={{ margin: '4px 0 0', fontSize: '26px', fontWeight: 700 }}>{isToday ? 'Aujourd’hui' : longDate(day)}</h1></div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
         <button type="button" class="btn btn-icon" aria-label="Jour précédent" onClick={() => pickDay(addDays(day, -1))}><Icon name="left" /></button>
@@ -214,7 +214,7 @@ export function Today({ desktop, onBusy }: { desktop: boolean; onBusy: (b: Busy)
         </div>
         <button type="button" class="btn btn-icon" aria-label="Jour suivant" onClick={() => pickDay(addDays(day, 1))}><Icon name="right" /></button>
       </div>
-      {!isToday && <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><span style={{ flex: 1, fontSize: '15px', fontWeight: 600 }}>{longDate(day)}</span><button type="button" class="btn" onClick={() => pickDay(today)}>Revenir à aujourd’hui</button></div>}
+      {!isToday && <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 'none' }}><span style={{ flex: 1, fontSize: '15px', fontWeight: 600 }}>{longDate(day)}</span><button type="button" class="btn" style={{ minHeight: '36px' }} onClick={() => pickDay(today)}>Aujourd’hui</button></div>}
       {isToday && carriedToday.length > 0 && !s.carriedBannerClosed && (
         <div class="banner" role="status">
           <span style={{ flex: 1 }}>{carriedToday.length === 1 ? '1 tâche non terminée est revenue' : `${carriedToday.length} tâches non terminées sont revenues`} dans l’Inbox.</span>
@@ -222,14 +222,21 @@ export function Today({ desktop, onBusy }: { desktop: boolean; onBusy: (b: Busy)
           <button type="button" aria-label="Fermer" onClick={() => set({ carriedBannerClosed: true })}><Icon name="x" size={14} /></button>
         </div>
       )}
-      <div style={{ display: 'flex', gap: '8px' }}>
-        <div class="card" style={{ flex: 1, padding: '10px 12px' }}><div class="muted" style={{ fontSize: '12px' }}>{isToday ? 'Tâches du jour' : 'Tâches prévues'}</div><div style={{ fontSize: '18px', fontWeight: 700 }}>{done} / {todays.length} faites</div></div>
-        <div class="card" style={{ flex: 1, padding: '10px 12px' }}><div class="muted" style={{ fontSize: '12px' }}>{isToday ? 'Temps planifié restant' : 'Temps planifié'}</div><div style={{ fontSize: '18px', fontWeight: 700 }}>{fmtDur(Math.round(leftMin / 15) * 15) || '0 h'}</div></div>
+      {desktop ? (
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <div class="card" style={{ flex: 1, padding: '10px 12px' }}><div class="muted" style={{ fontSize: '12px' }}>{isToday ? 'Tâches du jour' : 'Tâches prévues'}</div><div style={{ fontSize: '18px', fontWeight: 700 }}>{done} / {todays.length} faites</div></div>
+          <div class="card" style={{ flex: 1, padding: '10px 12px' }}><div class="muted" style={{ fontSize: '12px' }}>{isToday ? 'Temps planifié restant' : 'Temps planifié'}</div><div style={{ fontSize: '18px', fontWeight: 700 }}>{fmtDur(Math.round(leftMin / 15) * 15) || '0 h'}</div></div>
+        </div>
+      ) : (
+        <div class="muted" style={{ display: 'flex', gap: '12px', fontSize: '13px', padding: '0 4px', flex: 'none' }}>
+          <span><strong style={{ color: 'var(--text)' }}>{done} / {todays.length}</strong> faites</span>
+          <span><strong style={{ color: 'var(--text)' }}>{fmtDur(Math.round(leftMin / 15) * 15) || '0 h'}</strong> {isToday ? 'restantes' : 'planifiées'}</span>
+        </div>
+      )}
+      <div class="card" style={desktop ? { overflow: 'hidden' } : { overflow: 'hidden', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <Grid start={day} days={1} hourH={desktop ? 48 : 44} mode="today" showHead={false} height={desktop ? 'calc(100vh - 290px)' : '100%'} onBusy={onBusy} />
       </div>
-      <div class="card" style={{ overflow: 'hidden' }}>
-        <Grid start={day} days={1} hourH={desktop ? 48 : 40} mode="today" showHead={false} height={desktop ? 'calc(100vh - 290px)' : 'calc(100vh - 330px)'} onBusy={onBusy} />
-      </div>
-      <p class="muted" style={{ fontSize: '12px', margin: '0 4px' }}>Touche une tâche pour l’ouvrir : statut, heures, clôture.</p>
+      {desktop && <p class="muted" style={{ fontSize: '12px', margin: '0 4px' }}>Clique une tâche pour l’ouvrir : statut, heures, clôture.</p>}
     </div>
   );
 }

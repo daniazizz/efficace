@@ -173,3 +173,12 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
   * { scrollbar-width: none; }
   *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 }
+
+/* Aujourd'hui sur téléphone : tout tient dans l'écran, seule la grille du jour défile. */
+.m-main.m-fill { overflow: hidden; padding-bottom: 12px; display: flex; flex-direction: column; }
+.today-m { flex: 1; min-height: 0; }
+.today-m > * { flex-shrink: 0; }
+.today-m > .card { flex-shrink: 1; }
+.today-m .daychip { height: 48px; width: 44px; border-radius: 10px; }
+.app-m .m-header { padding-top: calc(12px + env(safe-area-inset-top)); padding-bottom: 8px; }
+.app-m .m-header h1 { font-size: 24px; }
