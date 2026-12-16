@@ -3,7 +3,7 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { addDays, sameDay, hoursOf, hm, DAY_SHORT, DAY_LONG, roundQ, atHour, busyFor, lanes, pc, Task, Busy, isoDay } from './lib';
 import { useStore, get, set, updateTask, createTask, nextStatus, busyException } from './store';
-import { projectOf, useNow, matchFilter } from './ui';
+import { projectOf, useNow, matchFilter, useMedia } from './ui';
 
 type Props = {
   start: Date; days: number; hourH: number; mode: 'plan' | 'today';
@@ -17,6 +17,7 @@ const STATUS_COLOR: Record<string, string> = { todo: 'var(--text-muted)', planne
 export function Grid({ start, days, hourH, mode, height, minWidth, showHead = true, onBusy }: Props) {
   const s = useStore();
   const now = useNow();
+  const touch = useMedia('(hover: none), (pointer: coarse)'); // téléphone : pas de glisser dans la grille
   const wrap = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<{ day: number; h: number; dur: number } | null>(null);
   const gs = s.gridStart, ge = Math.max(s.gridEnd, gs + 1);
@@ -93,7 +94,7 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
     el.addEventListener('pointermove', mv as any); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   };
   const hhmm = (ms: number, day: Date) => { const m = Math.round((ms - atHour(day, 0).getTime()) / 60000); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
-  const handles = (key: string, s0: number, e0: number, day: Date, commit: (s: number, e: number) => void, tall: boolean) => <>
+  const handles = (key: string, s0: number, e0: number, day: Date, commit: (s: number, e: number) => void, tall: boolean) => touch ? null : <>
     {tall && <span class="rz rz-t" aria-hidden="true" onPointerDown={edge(key, s0, e0, 'top', day, commit) as any} onClick={(e) => e.stopPropagation()} />}
     <span class="rz rz-b" aria-hidden="true" onPointerDown={edge(key, s0, e0, 'bot', day, commit) as any} onClick={(e) => e.stopPropagation()} />
   </>;
@@ -105,8 +106,7 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
   const tapTask = (t: Task) => () => {
     if (justResized.current) return;
     if (lpFired.current) { lpFired.current = false; return; }
-    if (mode === 'today') { const n = nextStatus(t); if (n === 'done') set({ closing: t.id }); else updateTask(t.id, { status: n }); }
-    else set({ detail: t.id });
+    set({ detail: t.id });
   };
 
   const top = (d: Date) => (hoursOf(d) - gs) * hourH;
@@ -162,10 +162,10 @@ export function Grid({ start, days, hourH, mode, height, minWidth, showHead = tr
                   const w = 100 / n;
                   return (
                     <button type="button" class={'ev' + (t.status === 'done' ? ' done' : '') + (warn ? ' warn' : '') + (pv ? ' resizing' : '')}
-                      draggable={mode === 'plan'}
+                      draggable={mode === 'plan' && !touch}
                       onDragStart={(e: DragEvent) => { (window as any).__drag = t.id; e.dataTransfer!.setData('text/plain', t.id); e.dataTransfer!.effectAllowed = 'move'; }}
                       onDragEnd={() => { (window as any).__drag = undefined; setHover(null); }}
-                      onClick={tapTask(t)} onPointerDown={mode === 'today' ? pressStart(t) : undefined} onPointerUp={pressEnd} onPointerLeave={pressEnd}
+                      onClick={tapTask(t)}
                       aria-label={`${t.title}, ${DAY_LONG[(st.getDay() + 6) % 7]} ${hm(st)} à ${hm(en)}, ${STATUS_LABEL[t.status]}`}
                       style={{ top: top(st) + 1 + 'px', height: hgt + 'px', left: `calc(${lane * w}% + 3px)`, width: `calc(${w}% - 6px)`, background: c.bg, color: c.fg, flexDirection: mode === 'today' ? 'row' : 'column', alignItems: mode === 'today' ? 'center' : 'stretch' }}>
                       <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>

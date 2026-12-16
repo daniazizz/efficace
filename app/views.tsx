@@ -1,8 +1,8 @@
 // Écrans : connexion, Inbox, Planifier, Aujourd'hui, Réglages.
 import { h } from 'preact';
 import { useRef, useState } from 'preact/hooks';
-import { Task, Busy, addDays, startOfWeek, startOfDay, sameDay, weekLabel, busyFor, freeSlots, shortSlot, hoursOf, fmtDur, pc, COLORS, COLOR_NAMES, api, isoDay, longDate } from './lib';
-import { useStore, set, get, login, createTask, deleteTask, scheduleTask, goWeek, updateTask, saveProject, saveRule, deleteRule, saveSettings, logout, busyException, toast, fail } from './store';
+import { Task, Busy, DAY_SHORT, addDays, startOfWeek, startOfDay, sameDay, weekLabel, busyFor, freeSlots, shortSlot, hoursOf, fmtDur, pc, COLORS, COLOR_NAMES, api, isoDay, longDate } from './lib';
+import { useStore, set, get, loadWeek, login, createTask, deleteTask, scheduleTask, goWeek, updateTask, saveProject, saveRule, deleteRule, saveSettings, logout, busyException, toast, fail } from './store';
 import { Icon, Logo, TaskTitle, TaskMeta, ProjectPicker, ProjectFilters, matchFilter, SwipeCard, useMedia, useNow } from './ui';
 import { Grid } from './grid';
 import { SlotSheet, BusyEditor } from './panels';
@@ -189,14 +189,33 @@ export function Today({ desktop, onBusy }: { desktop: boolean; onBusy: (b: Busy)
   const s = useStore();
   const now = useNow();
   const today = startOfDay(now);
-  const todays = Object.values(s.tasks).filter(t => t.start_at && sameDay(new Date(t.start_at), today));
+  const [day, setDay] = useState(today);
+  const isToday = sameDay(day, today);
+  const pickDay = (d: Date) => { setDay(d); const ws = startOfWeek(d); if (!Object.values(get().tasks).some(t => t.start_at && sameDay(new Date(t.start_at), d))) loadWeek(ws); };
+  const strip = Array.from({ length: 14 }, (_, i) => addDays(today, i - 1));
+  const todays = Object.values(s.tasks).filter(t => t.start_at && sameDay(new Date(t.start_at), day));
   const done = todays.filter(t => t.status === 'done').length;
-  const leftMin = todays.filter(t => t.status !== 'done').reduce((a, t) => a + Math.max(0, (new Date(t.end_at!).getTime() - Math.max(now.getTime(), new Date(t.start_at!).getTime())) / 60000), 0);
+  const leftMin = todays.filter(t => t.status !== 'done').reduce((a, t) => a + Math.max(0, (new Date(t.end_at!).getTime() - Math.max(isToday ? now.getTime() : 0, new Date(t.start_at!).getTime())) / 60000), 0);
   const carriedToday = Object.values(s.tasks).filter(t => t.carried_over && t.carried_over_at && sameDay(new Date(t.carried_over_at), today) && !t.start_at);
   return (
     <div style={{ maxWidth: desktop ? '760px' : undefined, margin: desktop ? '24px auto' : undefined, width: '100%', padding: desktop ? '0 24px' : 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
-      {desktop && <div><div class="muted" style={{ fontSize: '13px', fontWeight: 500 }}>{longDate(now)}</div><h1 style={{ margin: '4px 0 0', fontSize: '26px', fontWeight: 700 }}>Aujourd’hui</h1></div>}
-      {carriedToday.length > 0 && !s.carriedBannerClosed && (
+      {desktop && <div><div class="muted" style={{ fontSize: '13px', fontWeight: 500 }}>{longDate(day)}</div><h1 style={{ margin: '4px 0 0', fontSize: '26px', fontWeight: 700 }}>{isToday ? 'Aujourd’hui' : longDate(day)}</h1></div>}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <button type="button" class="btn btn-icon" aria-label="Jour précédent" onClick={() => pickDay(addDays(day, -1))}><Icon name="left" /></button>
+        <div class="daystrip" role="group" aria-label="Choisir un jour">
+          {strip.map(d => {
+            const on = sameDay(d, day), isT = sameDay(d, today);
+            return (
+              <button type="button" class="daychip" aria-pressed={on} onClick={() => pickDay(d)} ref={(el) => { if (el && on) el.scrollIntoView({ block: 'nearest', inline: 'center' }); }}>
+                <span class="n">{isT ? 'Auj.' : DAY_SHORT[(d.getDay() + 6) % 7]}</span><span class="d">{d.getDate()}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" class="btn btn-icon" aria-label="Jour suivant" onClick={() => pickDay(addDays(day, 1))}><Icon name="right" /></button>
+      </div>
+      {!isToday && <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}><span style={{ flex: 1, fontSize: '15px', fontWeight: 600 }}>{longDate(day)}</span><button type="button" class="btn" onClick={() => pickDay(today)}>Revenir à aujourd’hui</button></div>}
+      {isToday && carriedToday.length > 0 && !s.carriedBannerClosed && (
         <div class="banner" role="status">
           <span style={{ flex: 1 }}>{carriedToday.length === 1 ? '1 tâche non terminée est revenue' : `${carriedToday.length} tâches non terminées sont revenues`} dans l’Inbox.</span>
           <button type="button" onClick={() => { set({ filter: 'carried' }); history.pushState(null, '', '/inbox'); dispatchEvent(new PopStateEvent('popstate')); }}>Voir</button>
@@ -204,13 +223,13 @@ export function Today({ desktop, onBusy }: { desktop: boolean; onBusy: (b: Busy)
         </div>
       )}
       <div style={{ display: 'flex', gap: '8px' }}>
-        <div class="card" style={{ flex: 1, padding: '10px 12px' }}><div class="muted" style={{ fontSize: '12px' }}>Tâches du jour</div><div style={{ fontSize: '18px', fontWeight: 700 }}>{done} / {todays.length} faites</div></div>
-        <div class="card" style={{ flex: 1, padding: '10px 12px' }}><div class="muted" style={{ fontSize: '12px' }}>Temps planifié restant</div><div style={{ fontSize: '18px', fontWeight: 700 }}>{fmtDur(Math.round(leftMin / 15) * 15) || '0 h'}</div></div>
+        <div class="card" style={{ flex: 1, padding: '10px 12px' }}><div class="muted" style={{ fontSize: '12px' }}>{isToday ? 'Tâches du jour' : 'Tâches prévues'}</div><div style={{ fontSize: '18px', fontWeight: 700 }}>{done} / {todays.length} faites</div></div>
+        <div class="card" style={{ flex: 1, padding: '10px 12px' }}><div class="muted" style={{ fontSize: '12px' }}>{isToday ? 'Temps planifié restant' : 'Temps planifié'}</div><div style={{ fontSize: '18px', fontWeight: 700 }}>{fmtDur(Math.round(leftMin / 15) * 15) || '0 h'}</div></div>
       </div>
       <div class="card" style={{ overflow: 'hidden' }}>
-        <Grid start={today} days={1} hourH={desktop ? 48 : 40} mode="today" showHead={false} height={desktop ? 'calc(100vh - 290px)' : 'calc(100vh - 330px)'} onBusy={onBusy} />
+        <Grid start={day} days={1} hourH={desktop ? 48 : 40} mode="today" showHead={false} height={desktop ? 'calc(100vh - 290px)' : 'calc(100vh - 330px)'} onBusy={onBusy} />
       </div>
-      <p class="muted" style={{ fontSize: '12px', margin: '0 4px' }}>Touche une tâche pour la passer en cours, puis en fait. Appui long pour le détail.</p>
+      <p class="muted" style={{ fontSize: '12px', margin: '0 4px' }}>Touche une tâche pour l’ouvrir : statut, heures, clôture.</p>
     </div>
   );
 }

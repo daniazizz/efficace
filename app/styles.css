@@ -152,9 +152,24 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .rz-t { top: -3px; } .rz-b { bottom: -3px; }
 .rz::after { content: ''; position: absolute; left: 50%; top: 50%; width: 28px; height: 3px; margin: -1.5px 0 0 -14px; border-radius: 2px; background: currentColor; opacity: 0; transition: opacity .15s ease-out; }
 .ev:hover .rz::after, .busy:hover .rz::after, .resizing .rz::after { opacity: .5; }
-@media (hover: none) { .rz { height: 20px; } .rz-t { top: -6px; } .rz-b { bottom: -6px; } .rz::after { opacity: .35; } }
+
 .resizing { box-shadow: 0 0 0 2px var(--accent-hover-border); z-index: 6; }
 
 /* Dans les panneaux qui défilent, aucun élément ne doit être écrasé (boutons Clôturer, Supprimer…). */
 .sheet > *, .panel > *, .dialog > * { flex-shrink: 0; }
 .sheet .btn, .panel .btn { min-height: 44px; }
+
+/* Bande des jours (Aujourd'hui) */
+.daystrip { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.daystrip::-webkit-scrollbar { display: none; }
+.daychip { flex: none; width: 48px; height: 56px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.daychip .n { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; }
+.daychip .d { font-size: 16px; font-weight: 700; }
+.daychip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.daychip[aria-pressed="true"] .n { color: rgba(255,255,255,.8); }
+
+/* Téléphone : pas de barres de défilement visibles */
+@media (max-width: 899px), (pointer: coarse) {
+  * { scrollbar-width: none; }
+  *::-webkit-scrollbar { display: none; width: 0; height: 0; }
+}

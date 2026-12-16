@@ -88,12 +88,7 @@ export function TaskDetail({ id }: { id: string }) {
           <option value="done">Faite</option>
         </select>
       </label>
-      {st && en && (
-        <div class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
-          <Icon name="cal" /><span style={{ flex: 1 }}>{longDate(st)}, {hm(st)} – {hm(en)} <span class="muted">({fmtDur(Math.round((en.getTime() - st.getTime()) / 60000))})</span></span>
-          <button type="button" class="btn" onClick={() => updateTask(id, { start_at: null, end_at: null })}>Retirer du calendrier</button>
-        </div>
-      )}
+      <ScheduleEditor t={t} />
       {!!t.carried_over && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
           <span class="tag-carried">Non terminée</span>
@@ -192,6 +187,41 @@ export function CloseDialog({ id }: { id: string }) {
           <button type="button" class="btn btn-primary" onClick={() => closeTask(id, hh * 60 + mm)}>Clôturer</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Jour, heure de début et heure de fin d'une tâche, modifiables dans le détail.
+const pad = (n: number) => String(n).padStart(2, '0');
+const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function ScheduleEditor({ t }: { t: Task }) {
+  const st = t.start_at ? new Date(t.start_at) : null, en = t.end_at ? new Date(t.end_at) : null;
+  const [day, setDay] = useState(st ? isoDay(st) : isoDay(new Date()));
+  const [from, setFrom] = useState(st ? hhmm(st) : '18:00');
+  const [to, setTo] = useState(en ? (isoDay(en) !== isoDay(st!) ? '24:00' : hhmm(en)) : hhmm(new Date(new Date(2000, 0, 1, 18, 0).getTime() + (t.estimate_min || 60) * 60000)));
+  const [err, setErr] = useState('');
+  useEffect(() => { if (st) { setDay(isoDay(st)); setFrom(hhmm(st)); setTo(isoDay(en!) !== isoDay(st) ? '24:00' : hhmm(en!)); } }, [t.start_at, t.end_at]);
+  const apply = (d = day, f = from, e = to) => {
+    if (!d || !f || !e) return;
+    const [y, mo, dd] = d.split('-').map(Number), [fh, fm] = f.split(':').map(Number), [eh, em] = e === '24:00' ? [24, 0] : e.split(':').map(Number);
+    const s0 = new Date(y, mo - 1, dd, fh, fm), e0 = new Date(y, mo - 1, dd, eh, em);
+    if (e0 <= s0) { setErr('L’heure de fin doit être après le début.'); return; }
+    setErr('');
+    updateTask(t.id, { start_at: s0.toISOString(), end_at: e0.toISOString() });
+  };
+  const live = !!st; // déjà planifiée : chaque changement s'enregistre
+  return (
+    <div class="card" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px', background: 'var(--bg)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600 }}><Icon name="cal" />{live ? 'Dans le calendrier' : 'Pas encore planifiée'}</div>
+      <label class="field">Jour<input class="input" type="date" value={day} onChange={(e: any) => { setDay(e.target.value); if (live) apply(e.target.value); }} /></label>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+        <label class="field">Début<input class="input" type="time" step={900} value={from} onChange={(e: any) => { setFrom(e.target.value); if (live) apply(day, e.target.value); }} /></label>
+        <label class="field">Fin<input class="input" type="time" step={900} value={to === '24:00' ? '23:59' : to} onChange={(e: any) => { setTo(e.target.value); if (live) apply(day, from, e.target.value); }} /></label>
+      </div>
+      {err && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{err}</div>}
+      {live
+        ? <button type="button" class="btn" onClick={() => updateTask(t.id, { start_at: null, end_at: null })}>Retirer du calendrier</button>
+        : <button type="button" class="btn btn-primary" onClick={() => apply()}>Planifier à ce créneau</button>}
     </div>
   );
 }
