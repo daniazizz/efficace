@@ -5,7 +5,7 @@ import { Task, Busy, DAY_SHORT, addDays, startOfWeek, startOfDay, sameDay, weekL
 import { useStore, set, get, loadWeek, login, createTask, deleteTask, scheduleTask, goWeek, updateTask, saveProject, saveRule, deleteRule, saveSettings, logout, busyException, toast, fail } from './store';
 import { Icon, Logo, TaskTitle, TaskMeta, ProjectPicker, ProjectFilters, matchFilter, SwipeCard, useMedia, useNow } from './ui';
 import { Grid } from './grid';
-import { SlotSheet, BusyEditor, daysText } from './panels';
+import { SlotSheet, BusyEditor, seriesText } from './panels';
 import { supported, standalone, isIOS, currentSub, enablePush, disablePush } from './push';
 
 export function Login() {
@@ -279,12 +279,12 @@ export function Settings({ theme, setTheme }: { theme: string; setTheme: (t: str
       {section('Notifications', <Notifications />)}
 
       {section('Tâches récurrentes', <>
-        <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Des tâches normales, avec leur projet, recréées chaque semaine : coiffeur, sport… Sur téléphone, tu peux aussi toucher une case vide de l’agenda.</p>
+        <p class="muted" style={{ margin: 0, fontSize: '13px' }}>Des tâches normales, avec leur projet, recréées chaque semaine ou chaque mois : coiffeur, facturation… Sur téléphone, tu peux aussi toucher une case vide de l’agenda.</p>
         {s.series.map(se => {
           const pr = s.projects.find(p => p.id === se.project_id);
           return <button type="button" class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', textAlign: 'left', background: 'var(--bg)', font: 'inherit', color: 'inherit', cursor: 'pointer' }} onClick={() => set({ seriesDialog: { series: se } })}>
             <span class="dot" style={{ width: '10px', height: '10px', background: pc(pr?.color || 'gray').dot }} />
-            <span style={{ flex: 1, minWidth: 0 }}><span style={{ fontWeight: 600 }}>{se.title}</span><span class="muted" style={{ display: 'block', fontSize: '13px' }}>{pr?.name || 'Général'} · {daysText(se.weekdays)} · {se.start_time} – {se.end_time}</span></span>
+            <span style={{ flex: 1, minWidth: 0 }}><span style={{ fontWeight: 600 }}>{se.title}</span><span class="muted" style={{ display: 'block', fontSize: '13px' }}>{pr?.name || 'Général'} · {seriesText(se)}</span></span>
             <Icon name="right" />
           </button>;
         })}

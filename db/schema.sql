@@ -99,5 +99,8 @@ CREATE TABLE IF NOT EXISTS push_sent (item TEXT NOT NULL, slot INTEGER NOT NULL,
 -- Tâches récurrentes (décembre 2026) :
 -- ALTER TABLE tasks ADD COLUMN series_id TEXT;
 -- ALTER TABLE tasks ADD COLUMN series_date TEXT;
-CREATE TABLE IF NOT EXISTS task_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', project_id TEXT, weekdays TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, alert1_min INTEGER, alert2_min INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS task_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', project_id TEXT, freq TEXT NOT NULL DEFAULT 'weekly', month_day INTEGER, weekdays TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, alert1_min INTEGER, alert2_min INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_series ON tasks(series_id, series_date) WHERE series_id IS NOT NULL;
+-- ALTER TABLE task_series ADD COLUMN freq TEXT NOT NULL DEFAULT 'weekly';
+-- ALTER TABLE task_series ADD COLUMN month_day INTEGER;
+-- start_time/end_time vides = sans horaire (Inbox avec échéance).

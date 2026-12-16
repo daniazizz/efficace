@@ -90,7 +90,7 @@ export function TaskDetail({ id }: { id: string }) {
       </label>
       <ScheduleEditor t={t} />
       {t.start_at && t.status !== 'done' && <AlertPickers t={t} />}
-      {t.start_at && <RepeatInfo t={t} />}
+      {(t.start_at || t.series_id) && <RepeatInfo t={t} />}
       {!!t.carried_over && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
           <span class="tag-carried">Non terminée</span>
@@ -323,6 +323,8 @@ export function AddHere() {
 
 const DAY_NAMES = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 export const daysText = (w: string) => { const d = w.split(','); return d.length === 7 ? 'tous les jours' : d.join(',') === '1,2,3,4,5' ? 'du lundi au vendredi' : 'chaque ' + d.map(x => DAY_NAMES[Number(x) - 1]).join(', '); };
+export const seriesText = (se: Series) => (se.freq === 'monthly' ? (se.month_day === -1 ? 'le dernier jour du mois' : `le ${se.month_day === 1 ? '1er' : se.month_day} de chaque mois`) : daysText(se.weekdays))
+  + (se.start_time ? ` · ${se.start_time} – ${se.end_time}` : ' · sans horaire');
 
 // Dans le détail d'une tâche planifiée : sa répétition, ou la rendre récurrente.
 function RepeatInfo({ t }: { t: Task }) {
@@ -332,7 +334,7 @@ function RepeatInfo({ t }: { t: Task }) {
   return se ? (
     <div class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', background: 'var(--bg)' }}>
       <Icon name="cal" />
-      <span style={{ flex: 1 }}>Se répète {daysText(se.weekdays)} · {se.start_time} – {se.end_time}</span>
+      <span style={{ flex: 1 }}>Se répète {seriesText(se)}</span>
       <button type="button" class="btn" onClick={() => set({ detail: null, seriesDialog: { series: se } })}>Modifier</button>
     </div>
   ) : (
@@ -353,39 +355,61 @@ export function SeriesDialog() {
   const [st, setSt] = useState(se?.start_time || (tStart ? `${p2(tStart.getHours())}:${p2(tStart.getMinutes())}` : d.start || '17:00'));
   const [en, setEn] = useState(se?.end_time || (tEnd ? `${p2(tEnd.getHours())}:${p2(tEnd.getMinutes())}` : d.end || '18:00'));
   const [a1, setA1] = useState<number | null>(se ? se.alert1_min : t ? t.alert1_min ?? null : null);
+  const [freq, setFreq] = useState<'weekly' | 'monthly'>(se?.freq || 'weekly');
+  const [mday, setMday] = useState<number>(se?.month_day ?? -1);
+  const [timed, setTimed] = useState<boolean>(se ? !!se.start_time : true);
   const [err, setErr] = useState('');
   const close = () => set({ seriesDialog: null });
   const toggle = (x: string) => setDays(days.includes(x) ? days.filter(y => y !== x) : [...days, x].sort());
   const save = async () => {
     if (!title.trim()) return setErr('Donne-lui un titre.');
-    if (!days.length) return setErr('Choisis au moins un jour.');
-    if (!(en > st)) return setErr('L’heure de fin doit être après le début.');
-    const body: any = { title: title.trim(), project_id: pid, weekdays: days.join(','), start_time: st, end_time: en, alert1_min: a1 };
+    if (freq === 'weekly' && !days.length) return setErr('Choisis au moins un jour.');
+    if (timed && !(en > st)) return setErr('L’heure de fin doit être après le début.');
+    const body: any = { title: title.trim(), project_id: pid, freq, weekdays: days.join(','), month_day: freq === 'monthly' ? mday : null, start_time: timed ? st : '', end_time: timed ? en : '', alert1_min: a1 };
     if (!se && t) body.from_task = t.id;
     if (await saveSeries(se?.id || null, body)) close();
   };
   return (
     <Shell title={se ? 'Tâche récurrente' : 'Nouvelle tâche récurrente'} onClose={close}>
-      <div class="muted" style={{ fontSize: '13px' }}>Une tâche normale, créée automatiquement chaque semaine dans le calendrier. Chaque occurrence se clôture ou se supprime seule.</div>
+      <div class="muted" style={{ fontSize: '13px' }}>Une tâche normale, créée automatiquement chaque semaine ou chaque mois. Chaque occurrence se clôture ou se supprime seule.</div>
       <label class="field">Titre<input class="input" value={title} placeholder="Coiffeur, sport…" maxLength={200} onInput={(e: any) => setTitle(e.target.value)} /></label>
       <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Projet
         <ProjectPicker value={pid} onChange={setPid} />
       </div>
-      <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Jours
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="Jours">
-          {DAYS.map((n, i) => <button type="button" class="chip" aria-pressed={days.includes(String(i + 1))} onClick={() => toggle(String(i + 1))}>{n}</button>)}
+      <label class="field">Répétition
+        <select class="input" value={freq} onChange={(e: any) => setFreq(e.target.value)}>
+          <option value="weekly">Chaque semaine</option><option value="monthly">Chaque mois</option>
+        </select>
+      </label>
+      {freq === 'weekly' ? (
+        <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Jours
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="Jours">
+            {DAYS.map((n, i) => <button type="button" class="chip" aria-pressed={days.includes(String(i + 1))} onClick={() => toggle(String(i + 1))}>{n}</button>)}
+          </div>
         </div>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-        <label class="field">Début<input class="input" type="time" step={900} value={st} onChange={(e: any) => setSt(e.target.value)} /></label>
-        <label class="field">Fin<input class="input" type="time" step={900} value={en} onChange={(e: any) => setEn(e.target.value)} /></label>
-      </div>
-      <label class="field">Alerte
+      ) : (
+        <label class="field">Jour du mois
+          <select class="input" value={String(mday)} onChange={(e: any) => setMday(Number(e.target.value))}>
+            <option value="-1">Dernier jour du mois</option>
+            {Array.from({ length: 31 }, (_, i) => <option value={String(i + 1)}>{i === 0 ? '1er' : `Le ${i + 1}`}</option>)}
+          </select>
+        </label>
+      )}
+      <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px' }}>
+        <input type="checkbox" checked={timed} onChange={(e: any) => setTimed(e.target.checked)} /> À une heure précise (dans le calendrier)
+      </label>
+      {timed ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+          <label class="field">Début<input class="input" type="time" step={900} value={st} onChange={(e: any) => setSt(e.target.value)} /></label>
+          <label class="field">Fin<input class="input" type="time" step={900} value={en} onChange={(e: any) => setEn(e.target.value)} /></label>
+        </div>
+      ) : <div class="muted" style={{ fontSize: '13px' }}>Sans horaire : la tâche arrive dans l’Inbox une semaine avant, avec l’échéance ce jour-là.</div>}
+      {timed && <label class="field">Alerte
         <select class="input" value={a1 == null ? 'd' : String(a1)} onChange={(e: any) => setA1(e.target.value === 'd' ? null : Number(e.target.value))}>
           <option value="d">Défaut ({s.alert1Default < 0 ? 'aucune' : alertLabel(s.alert1Default).toLowerCase()})</option>
           {ALERTS.map(m => <option value={String(m)}>{alertLabel(m)}</option>)}
         </select>
-      </label>
+      </label>}
       {err && <div role="alert" style={{ color: 'var(--danger)', fontSize: '13px' }}>{err}</div>}
       <button type="button" class="btn btn-primary" onClick={save}>Enregistrer</button>
       {se && <div class="muted" style={{ fontSize: '12px' }}>Enregistrer met à jour les occurrences à venir qui ne sont pas encore faites.</div>}
