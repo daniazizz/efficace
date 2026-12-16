@@ -235,13 +235,13 @@ export function Settings({ theme, setTheme }: { theme: string; setTheme: (t: str
             <option value="dark">Sombre</option><option value="light">Clair</option><option value="system">Comme l’appareil</option>
           </select>
         </label>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-          <label class="field">La grille commence à
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+          <label class="field">Début de la grille
             <select class="input" value={String(s.gridStart)} onChange={(e: any) => saveSettings({ grid_start: Number(e.target.value) })}>
               {hoursOpts.filter(h => h < s.gridEnd).map(h => <option value={String(h)}>{h}:00</option>)}
             </select>
           </label>
-          <label class="field">Et finit à
+          <label class="field">Fin de la grille
             <select class="input" value={String(s.gridEnd)} onChange={(e: any) => saveSettings({ grid_end: Number(e.target.value) })}>
               {hoursOpts.filter(h => h > s.gridStart).map(h => <option value={String(h)}>{h === 24 ? 'minuit' : h + ':00'}</option>)}
             </select>
@@ -267,9 +267,9 @@ export function Settings({ theme, setTheme }: { theme: string; setTheme: (t: str
 
       {section('Projets', <>
         {s.projects.map(p => (
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', opacity: p.archived_at ? 0.6 : 1 }}>
-            <span class="dot" style={{ width: '12px', height: '12px', background: pc(p.color).dot }} />
-            <input class="input" style={{ flex: '1 1 160px' }} value={p.name} aria-label="Nom du projet" onChange={(e: any) => e.target.value.trim() && saveProject(p.id, { name: e.target.value })} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(150px, 100%), 1fr))', gap: '8px', alignItems: 'center', opacity: p.archived_at ? 0.6 : 1, paddingBottom: '8px', borderBottom: '1px solid var(--border)' }}>
+            <span style={{ display: 'flex', gap: '8px', alignItems: 'center', gridColumn: '1 / -1' }}><span class="dot" style={{ width: '12px', height: '12px', background: pc(p.color).dot }} />
+            <input class="input" style={{ flex: 1 }} value={p.name} aria-label="Nom du projet" onChange={(e: any) => e.target.value.trim() && saveProject(p.id, { name: e.target.value })} /></span>
             <select class="input" value={p.color} aria-label="Couleur" onChange={(e: any) => saveProject(p.id, { color: e.target.value })}>
               {COLORS.map(c => <option value={c}>{COLOR_NAMES[c]}</option>)}
             </select>
@@ -283,9 +283,9 @@ export function Settings({ theme, setTheme }: { theme: string; setTheme: (t: str
       </>)}
 
       {section('Compte', <>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: '10px' }}>
           <label class="field">Mot de passe actuel<input class="input" type="password" autoComplete="current-password" value={pw.current} onInput={(e: any) => setPw({ ...pw, current: e.target.value })} /></label>
-          <label class="field">Nouveau (12 caractères min.)<input class="input" type="password" autoComplete="new-password" value={pw.next} onInput={(e: any) => setPw({ ...pw, next: e.target.value })} /></label>
+          <label class="field">Nouveau mot de passe (12 caractères min.)<input class="input" type="password" autoComplete="new-password" value={pw.next} onInput={(e: any) => setPw({ ...pw, next: e.target.value })} /></label>
         </div>
         <button type="button" class="btn" disabled={!pw.current || pw.next.length < 12} onClick={async () => { try { await api('/password', { method: 'POST', body: pw }); setPw({ current: '', next: '' }); toast({ text: 'Mot de passe changé.' }); } catch (e) { fail(e); } }}>Changer le mot de passe</button>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -309,7 +309,7 @@ function RuleEditor({ r }: { r: any }) {
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }} role="group" aria-label="Jours">
         {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map((n, i) => <button type="button" class="chip" aria-pressed={days.includes(String(i + 1))} onClick={() => toggle(String(i + 1))}>{n}</button>)}
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
         <label class="field">Début<input class="input" type="time" step={900} value={r.start_time} onChange={(e: any) => saveRule(r.id, { start_time: e.target.value })} /></label>
         <label class="field">Fin<input class="input" type="time" step={900} value={r.end_time} onChange={(e: any) => saveRule(r.id, { end_time: e.target.value })} /></label>
       </div>

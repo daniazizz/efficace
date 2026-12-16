@@ -51,7 +51,7 @@ export function TaskDetail({ id }: { id: string }) {
       <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Projet
         <ProjectPicker value={t.project_id} onChange={(pid) => updateTask(id, { project_id: pid })} />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
         <label class="field">Durée estimée
           <select class="input" value={String(t.estimate_min || '')} onChange={(e: any) => updateTask(id, { estimate_min: e.target.value ? Number(e.target.value) : null })}>
             <option value="">Non estimée</option>
@@ -135,7 +135,7 @@ export function BusyEditor({ b, onClose }: { b: Busy; onClose: () => void }) {
   return (
     <Shell title={b.rule.label} onClose={onClose}>
       <div class="muted" style={{ fontSize: '13px' }}>{longDate(new Date(y, m - 1, d))} · habituellement {b.rule.start_time} – {b.rule.end_time}</div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
         <label class="field">Début<input class="input" type="time" step={900} value={st} onChange={(e: any) => setSt(e.target.value)} /></label>
         <label class="field">Fin<input class="input" type="time" step={900} value={en} onChange={(e: any) => setEn(e.target.value)} /></label>
       </div>
