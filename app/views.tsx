@@ -190,7 +190,8 @@ export function Today({ desktop, onBusy }: { desktop: boolean; onBusy: (b: Busy)
   const s = useStore();
   const now = useNow();
   const today = startOfDay(now);
-  const [day, setDay] = useState(today);
+  const [day, setDay] = useState(() => { const f = get().focusDay; if (!f) return today; const [y, mo, d] = f.split('-').map(Number); return new Date(y, mo - 1, d); });
+  useEffect(() => { const f = get().focusDay; if (f) { set({ focusDay: null }); const [y, mo, d] = f.split('-').map(Number); const dd = new Date(y, mo - 1, d); if (!sameDay(dd, today)) loadWeek(startOfWeek(dd)); } }, []);
   const isToday = sameDay(day, today);
   const pickDay = (d: Date) => { setDay(d); const ws = startOfWeek(d); if (!Object.values(get().tasks).some(t => t.start_at && sameDay(new Date(t.start_at), d))) loadWeek(ws); };
   const strip = Array.from({ length: 14 }, (_, i) => addDays(today, i - 1));

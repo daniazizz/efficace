@@ -21,6 +21,8 @@ export type State = {
   ruleDialog: { rule?: Rule; weekday?: number; start?: string; end?: string } | null;
   series: Series[];
   events: Ev[];
+  month: Date; // 1er du mois affiché dans la vue Mois
+  focusDay: string | null; // jour à ouvrir dans la vue Aujourd'hui
   eventDialog: { ev?: Ev; date?: string } | null;
   seriesDialog: { series?: Series; task?: Task; weekday?: number; start?: string; end?: string } | null;
   addHere: string | null; // début (ISO) d'un créneau vide touché dans la grille
@@ -30,7 +32,7 @@ let state: State = {
   authed: null, projects: [], tasks: {}, rules: [], excs: [], gridStart: 5, gridEnd: 24,
   week: startOfWeek(new Date()), filter: 'all', selected: null, detail: null, toast: null,
   carriedBannerClosed: false, offline: !navigator.onLine, closing: null,
-  alert1Default: 15, alert2Default: -1, dayAlertDefault: 600, ruleDialog: null, addHere: null, series: [], seriesDialog: null, events: [], eventDialog: null,
+  alert1Default: 15, alert2Default: -1, dayAlertDefault: 600, ruleDialog: null, addHere: null, series: [], seriesDialog: null, events: [], eventDialog: null, month: new Date(new Date().getFullYear(), new Date().getMonth(), 1), focusDay: null,
 };
 const subs = new Set<() => void>();
 export const get = () => state;
@@ -91,6 +93,14 @@ export async function loadWeek(ws: Date) {
     const list = await api<Task[]>(`/tasks?from=${encodeURIComponent(ws.toISOString())}&to=${encodeURIComponent(addDays(ws, 7).toISOString())}`);
     const inWeek = (x: Task) => x.start_at ? new Date(x.start_at) >= ws && new Date(x.start_at) < addDays(ws, 7) : !!x.day_date && x.day_date >= isoDay(ws) && x.day_date < isoDay(addDays(ws, 7));
     set(s => { const t = { ...s.tasks }; Object.values(t).forEach(x => { if (inWeek(x)) delete t[x.id]; }); list.forEach(x => (t[x.id] = x)); return { tasks: t }; });
+  } catch (e) { fail(e); }
+}
+// Charge les tâches planifiées d'une période (vue Mois : 6 semaines).
+export async function loadRange(from: Date, to: Date) {
+  try {
+    const list = await api<Task[]>(`/tasks?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`);
+    const inR = (x: Task) => x.start_at ? new Date(x.start_at) >= from && new Date(x.start_at) < to : !!x.day_date && x.day_date >= isoDay(from) && x.day_date < isoDay(to);
+    set(s => { const t = { ...s.tasks }; Object.values(t).forEach(x => { if (inR(x)) delete t[x.id]; }); list.forEach(x => (t[x.id] = x)); return { tasks: t }; });
   } catch (e) { fail(e); }
 }
 export function goWeek(ws: Date) { set({ week: ws }); loadWeek(ws); }

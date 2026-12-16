@@ -1,11 +1,11 @@
 // Tâches récurrentes : une série (titre, projet, chaque semaine ou chaque mois, heures) crée de vraies tâches
-// pour les 3 prochaines semaines. Sans horaire, l'occurrence est une tâche pour la journée.
+// pour les deux prochains mois. Sans horaire, l'occurrence est une tâche pour la journée.
 // Chaque occurrence se modifie, se clôture ou se supprime seule.
 import { Env, now, uid } from './api';
 import { validAlert } from './push';
 import { localToUTC, todayLocal, addDaysLocal, utcToLocal } from './mcp';
 
-const HORIZON = 21;
+const HORIZON = 62; // deux mois, pour que la vue Mois montre les répétitions
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function cleanSeries(b: any, partial: boolean) {
