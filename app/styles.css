@@ -154,3 +154,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .ev:hover .rz::after, .busy:hover .rz::after, .resizing .rz::after { opacity: .5; }
 @media (hover: none) { .rz { height: 20px; } .rz-t { top: -6px; } .rz-b { bottom: -6px; } .rz::after { opacity: .35; } }
 .resizing { box-shadow: 0 0 0 2px var(--accent-hover-border); z-index: 6; }
+
+/* Dans les panneaux qui défilent, aucun élément ne doit être écrasé (boutons Clôturer, Supprimer…). */
+.sheet > *, .panel > *, .dialog > * { flex-shrink: 0; }
+.sheet .btn, .panel .btn { min-height: 44px; }
