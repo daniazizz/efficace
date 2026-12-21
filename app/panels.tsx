@@ -45,54 +45,17 @@ export function TaskDetail({ id }: { id: string }) {
     if (Object.keys(p).length) updateTask(id, p);
   };
   const st = t.start_at ? new Date(t.start_at) : null, en = t.end_at ? new Date(t.end_at) : null;
+  const dur = st && en ? Math.round((en.getTime() - st.getTime()) / 60000) : t.estimate_min;
+  const dayLabel = (d: Date) => d.toLocaleDateString('fr-BE', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\.(?=\s|$)/g, '');
+  const when = t.day_date ? `${dayLabel(new Date(t.day_date + 'T12:00'))} · toute la journée` : st && en ? `${dayLabel(st)} · ${hm(st)} – ${hm(en)}` : 'Pas encore planifiée';
+  const STATUS: Record<string, string> = { todo: 'À faire', planned: 'Planifiée', in_progress: 'En cours', done: 'Faite' };
+  const details = [STATUS[t.status], dur ? fmtDur(dur) : '', t.due_date ? `échéance ${new Date(t.due_date + 'T12:00').toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })}` : '', t.priority ? 'priorité haute' : ''].filter(Boolean).join(' · ');
+  const found = findAddress(notes);
   return (
-    <Shell title="Détail de la tâche" onClose={close}>
-      {t.status !== 'done' ? (
-        <button type="button" class="btn btn-primary" style={{ height: '44px' }} onClick={() => { flush(); set({ closing: id }); }}>
-          <Icon name="check" /> Clôturer la tâche
-        </button>
-      ) : (
-        <div class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', background: 'var(--bg)' }}>
-          <span style={{ color: 'var(--status-done)', display: 'flex' }}><Icon name="check" /></span>
-          <span style={{ flex: 1 }}>Clôturée{t.actual_min != null ? ` · ${fmtDur(t.actual_min) || '0 min'} passées` : ''}</span>
-          <button type="button" class="btn" onClick={() => set({ closing: id })}>Modifier le temps</button>
-          <button type="button" class="btn" onClick={() => updateTask(id, { status: t.start_at || t.day_date ? 'planned' : 'todo' })}>Rouvrir</button>
-        </div>
-      )}
-      <label class="field">Titre
-        <input class="input" value={title} maxLength={200} onInput={(e: any) => { setTitle(e.target.value); if (e.target.value.trim()) later({ title: e.target.value.trim() }); }} />
-      </label>
-      <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Projet
-        <ProjectPicker value={t.project_id} onChange={(pid) => updateTask(id, { project_id: pid })} />
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-        <label class="field">Durée
-          <select class="input" value={String(t.start_at && t.end_at ? Math.max(15, Math.round((new Date(t.end_at).getTime() - new Date(t.start_at).getTime()) / 900000) * 15) : (t.estimate_min || ''))} onChange={(e: any) => { const m = e.target.value ? Number(e.target.value) : null; const p: Partial<Task> = { estimate_min: m }; if (m && t.start_at) p.end_at = new Date(new Date(t.start_at).getTime() + m * 60000).toISOString(); updateTask(id, p); }}>
-            <option value="">Non estimée</option>
-            {ESTIMATES.map(m => <option value={String(m)}>{fmtDur(m)}</option>)}
-          </select>
-        </label>
-        <label class="field">Échéance
-          <span style={{ display: 'flex', gap: '6px' }}>
-            <input class="input" type="date" style={{ flex: 1 }} value={t.due_date || ''} onChange={(e: any) => updateTask(id, { due_date: e.target.value || null })} />
-            {t.due_date && <button type="button" class="btn btn-icon" aria-label="Effacer l’échéance" onClick={() => updateTask(id, { due_date: null })}><Icon name="x" /></button>}
-          </span>
-        </label>
-      </div>
-      <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px' }}>
-        <input type="checkbox" checked={!!t.priority} onChange={(e: any) => updateTask(id, { priority: e.target.checked ? 1 : 0 })} /> Priorité haute
-      </label>
-      <label class="field">Statut
-        <select class="input" value={t.status} onChange={(e: any) => { if (e.target.value === 'done' && t.status !== 'done') { e.target.value = t.status; set({ closing: id }); } else updateTask(id, { status: e.target.value }); }}>
-          {!t.start_at && !t.day_date && <option value="todo">À faire</option>}
-          {(t.start_at || t.day_date) && <option value="planned">Planifiée</option>}
-          <option value="in_progress">En cours</option>
-          <option value="done">Faite</option>
-        </select>
-      </label>
-      <ScheduleEditor t={t} />
-      {(t.start_at || t.day_date) && t.status !== 'done' && <AlertPickers t={t} />}
-      {(t.start_at || t.day_date || t.series_id) && <RepeatInfo t={t} />}
+    <Shell title="Tâche" onClose={close}>
+      <textarea class="title-input" rows={1} value={title} maxLength={200} aria-label="Titre"
+        onInput={(e: any) => { setTitle(e.target.value.replace(/\n/g, ' ')); if (e.target.value.trim()) later({ title: e.target.value.trim() }); }} />
+      <div class="proj-row"><ProjectPicker value={t.project_id} onChange={(pid) => updateTask(id, { project_id: pid })} /></div>
       {!!t.carried_over && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
           <span class="tag-carried">Non terminée</span>
@@ -100,26 +63,92 @@ export function TaskDetail({ id }: { id: string }) {
           <button type="button" class="btn btn-icon btn-ghost" aria-label="Retirer l’étiquette Non terminée" onClick={() => updateTask(id, { carried_over: 0 })}><Icon name="x" /></button>
         </div>
       )}
-      <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
-        <label for="t-loc">Adresse</label>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <AddressInput value={loc} onChange={(v, now) => { setLoc(v); if (now) updateTask(id, { location: v.trim() || null }); else later({ location: v.trim() || null }); }} />
-          {loc.trim() && <a class="btn btn-primary waze" href={wazeUrl(loc.trim())} target="_blank" rel="noopener" onClick={flush} aria-label={`Ouvrir ${loc.trim()} dans Waze`}><Icon name="nav" /> Waze</a>}
+      {t.status !== 'done' ? (
+        <button type="button" class="btn btn-primary" style={{ height: '44px' }} onClick={() => { flush(); set({ closing: id }); }}>
+          <Icon name="check" /> Clôturer la tâche
+        </button>
+      ) : (
+        <div class="card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontSize: '14px', background: 'var(--bg)' }}>
+          <span style={{ color: 'var(--status-done)', display: 'flex' }}><Icon name="check" /></span>
+          <span style={{ flex: '1 1 140px' }}>Clôturée{t.actual_min != null ? ` · ${fmtDur(t.actual_min) || '0 min'} passées` : ''}</span>
+          <button type="button" class="btn" onClick={() => set({ closing: id })}>Modifier le temps</button>
+          <button type="button" class="btn" onClick={() => updateTask(id, { status: t.start_at || t.day_date ? 'planned' : 'todo' })}>Rouvrir</button>
         </div>
+      )}
+
+      <div class="sections">
+        <Section k="when" icon="cal" title="Quand" summary={when + (t.series_id ? ' · ↻' : '')}>
+          <ScheduleEditor t={t} />
+          {(t.start_at || t.day_date) && t.status !== 'done' && <AlertPickers t={t} />}
+          {(t.start_at || t.day_date || t.series_id) && <RepeatInfo t={t} />}
+        </Section>
+
+        <Section k="where" icon="pin" title="Lieu" summary={loc.trim() || 'Ajouter une adresse'}
+          action={loc.trim() ? <a class="btn waze" href={wazeUrl(loc.trim())} target="_blank" rel="noopener" onClick={flush} aria-label={`Ouvrir ${loc.trim()} dans Waze`}><Icon name="nav" /> Waze</a> : null}>
+          <AddressInput value={loc} onChange={(v, now) => { setLoc(v); if (now) updateTask(id, { location: v.trim() || null }); else later({ location: v.trim() || null }); }} />
+          {found && found !== loc.trim() && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '13px' }}>
+              <span class="muted" style={{ flex: '1 1 160px', minWidth: 0 }}>Dans les notes : <strong style={{ color: 'var(--text)' }}>{found}</strong></span>
+              <button type="button" class="btn" onClick={() => { setLoc(found); updateTask(id, { location: found }); }}>Utiliser</button>
+            </div>
+          )}
+        </Section>
+
+        <Section k="details" icon="note" title="Détails" summary={details}>
+          <label class="field">Statut
+            <select class="input" value={t.status} onChange={(e: any) => { if (e.target.value === 'done' && t.status !== 'done') { e.target.value = t.status; set({ closing: id }); } else updateTask(id, { status: e.target.value }); }}>
+              {!t.start_at && !t.day_date && <option value="todo">À faire</option>}
+              {(t.start_at || t.day_date) && <option value="planned">Planifiée</option>}
+              <option value="in_progress">En cours</option>
+              <option value="done">Faite</option>
+            </select>
+          </label>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+            <label class="field">Durée
+              <select class="input" value={String(t.start_at && t.end_at ? Math.max(15, Math.round((new Date(t.end_at).getTime() - new Date(t.start_at).getTime()) / 900000) * 15) : (t.estimate_min || ''))} onChange={(e: any) => { const m = e.target.value ? Number(e.target.value) : null; const p: Partial<Task> = { estimate_min: m }; if (m && t.start_at) p.end_at = new Date(new Date(t.start_at).getTime() + m * 60000).toISOString(); updateTask(id, p); }}>
+                <option value="">Non estimée</option>
+                {ESTIMATES.map(m => <option value={String(m)}>{fmtDur(m)}</option>)}
+              </select>
+            </label>
+            <label class="field">Échéance
+              <span style={{ display: 'flex', gap: '6px', minWidth: 0 }}>
+                <input class="input" type="date" style={{ flex: 1 }} value={t.due_date || ''} onChange={(e: any) => updateTask(id, { due_date: e.target.value || null })} />
+                {t.due_date && <button type="button" class="btn btn-icon" aria-label="Effacer l’échéance" onClick={() => updateTask(id, { due_date: null })}><Icon name="x" /></button>}
+              </span>
+            </label>
+          </div>
+          <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px', minHeight: '32px' }}>
+            <input type="checkbox" checked={!!t.priority} onChange={(e: any) => updateTask(id, { priority: e.target.checked ? 1 : 0 })} /> Priorité haute
+          </label>
+        </Section>
       </div>
+
       <label class="field" style={{ flex: 1 }}>Notes
-        <textarea class="input" rows={8} style={{ minHeight: '160px', flex: 1 }} placeholder="Ce qui est fait, ce qui reste, des liens…" value={notes}
+        <textarea class="input" rows={6} style={{ minHeight: '130px', flex: 1 }} placeholder="Ce qui est fait, ce qui reste, des liens…" value={notes}
           onInput={(e: any) => { setNotes(e.target.value); later({ notes: e.target.value }); }} />
       </label>
-      {(() => { const found = findAddress(notes); return found && found !== loc.trim() ? (
-        <div class="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '13px', background: 'var(--bg)' }}>
-          <Icon name="pin" /><span style={{ flex: '1 1 160px', minWidth: 0 }}>Adresse dans les notes : <strong>{found}</strong></span>
-          <a class="btn waze" href={wazeUrl(found)} target="_blank" rel="noopener"><Icon name="nav" /> Waze</a>
-          {!loc.trim() && <button type="button" class="btn" onClick={() => { setLoc(found); updateTask(id, { location: found }); }}>Utiliser comme adresse</button>}
-        </div>
-      ) : null; })()}
-      <button type="button" class="btn btn-danger" onClick={() => { flush(); deleteTask(id); }}><Icon name="trash" /> Supprimer la tâche</button>
+      <button type="button" class="btn btn-ghost danger-text" onClick={() => { flush(); deleteTask(id); }}><Icon name="trash" /> Supprimer la tâche</button>
     </Shell>
+  );
+}
+
+// Section repliable du détail : en-tête avec résumé ; ouverte ou fermée selon le dernier choix sur cet appareil.
+function Section({ k, icon, title, summary, action, children }: { k: string; icon: string; title: string; summary: string; action?: any; children: any }) {
+  const key = 'efficace.section.' + k;
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(key) === '1'; } catch { return false; } });
+  const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem(key, v ? '1' : '0'); } catch { /* rien */ } };
+  return (
+    <section class={'sec' + (open ? ' open' : '')}>
+      <div class="sec-head">
+        <button type="button" class="sec-btn" aria-expanded={open} onClick={toggle}>
+          <span class="sec-ic"><Icon name={icon} /></span>
+          <span class="sec-txt"><span class="sec-title">{title}</span><span class="sec-sum">{summary}</span></span>
+          <span class="sec-chev"><Icon name="down" /></span>
+        </button>
+        {action}
+      </div>
+      {open && <div class="sec-body">{children}</div>}
+    </section>
   );
 }
 
@@ -237,8 +266,7 @@ function ScheduleEditor({ t }: { t: Task }) {
     if (ad) updateTask(t.id, { day_date: day } as any); else apply();
   };
   return (
-    <div class="card" style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px', background: 'var(--bg)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600 }}><Icon name="cal" />{live ? 'Dans le calendrier' : 'Pas encore planifiée'}</div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <label class="field">Jour<input class="input" type="date" value={day} onChange={(e: any) => { setDay(e.target.value); if (live && e.target.value) { if (allDay) updateTask(t.id, { day_date: e.target.value } as any); else apply(e.target.value); } }} /></label>
       <label style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '14px' }}>
         <input type="checkbox" checked={allDay} onChange={(e: any) => setMode(e.target.checked)} /> Sans heure (toute la journée)

@@ -250,3 +250,31 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .addr-list button + button { border-top: 1px solid var(--border); }
 .addr-list button:hover { background: var(--accent-soft-2); }
 .addr-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Détail d'une tâche : titre, sections repliables */
+.title-input { width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 20px !important; font-weight: 700; line-height: 1.3; resize: none; padding: 4px 0; field-sizing: content; min-height: 34px; }
+.title-input:focus { outline: none; box-shadow: inset 0 -2px 0 var(--accent); }
+.sections { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--bg); }
+.sec + .sec { border-top: 1px solid var(--border); }
+.sec-head { display: flex; align-items: center; gap: 8px; padding-right: 10px; }
+.sec-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px; min-height: 56px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sec-ic { display: flex; color: var(--text-muted); flex: none; }
+.sec-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sec-title { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.sec-sum { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-chev { display: flex; color: var(--text-muted); transition: transform .15s; flex: none; }
+.sec.open .sec-chev { transform: rotate(180deg); }
+.sec-body { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 14px; }
+.sec-head .btn.waze { height: 36px; min-height: 36px; padding: 0 12px; }
+.danger-text { color: var(--danger); }
+/* iOS : les champs date et heure ne doivent pas dépasser */
+input[type="date"].input, input[type="time"].input { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
+input[type="date"].input::-webkit-date-and-time-value, input[type="time"].input::-webkit-date-and-time-value { text-align: left; }
+
+/* Projets du détail : une seule ligne qu'on fait défiler sur téléphone */
+@media (max-width: 760px) {
+  .proj-row { margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+  .proj-row::-webkit-scrollbar { display: none; }
+  .proj-row > div { flex-wrap: nowrap !important; width: max-content; }
+  .proj-row button { flex: none; }
+}

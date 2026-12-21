@@ -127,7 +127,7 @@ export const ALERTS = [-1, 0, 5, 10, 15, 30, 60, 120, 1440];
 export const wazeUrl = (address: string) => `https://waze.com/ul?q=${encodeURIComponent(address)}&navigate=yes`;
 export const DAY_ALERTS = [-1, 420, 480, 540, 600, 660, 720, 840, 1020, 1200];
 export const dayAlertLabel = (m: number) => m < 0 ? 'Aucune' : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
-export const alertLabel = (m: number) => m < 0 ? 'Aucune' : m === 0 ? 'Au début' : m === 1440 ? 'La veille (1 jour avant)' : m >= 60 ? `${m / 60} h avant` : `${m} min avant`;
+export const alertLabel = (m: number) => m < 0 ? 'Aucune' : m === 0 ? 'Au début' : m === 1440 ? 'La veille' : m >= 60 ? `${m / 60} h avant` : `${m} min avant`;
 
 // Repère une adresse belge dans un texte : « Rue X 12, 1170 Commune » (rue, numéro, code postal à 4 chiffres, commune).
 export function findAddress(text: string): string | null {
