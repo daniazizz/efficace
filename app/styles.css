@@ -239,3 +239,14 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .month-m .mtimed { gap: 2px; padding: 0 1px; }
 .month-m .mtimed .dot { width: 5px !important; height: 5px !important; }
 .month-m .mmore { font-size: 9.5px; padding: 0 3px; }
+
+/* Bouton Waze à côté de l'adresse */
+.btn.waze { flex: none; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; background: #33CCFF; border-color: #33CCFF; color: #062A36; font-weight: 700; }
+.btn.waze:hover { background: #5AD6FF; border-color: #5AD6FF; }
+
+/* Suggestions d'adresse */
+.addr-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.35); overflow: hidden; }
+.addr-list button { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 500; padding: 10px 12px; min-height: 44px; cursor: pointer; }
+.addr-list button + button { border-top: 1px solid var(--border); }
+.addr-list button:hover { background: var(--accent-soft-2); }
+.addr-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

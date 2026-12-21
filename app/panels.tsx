@@ -1,7 +1,7 @@
 // Panneaux : détail d'une tâche, choix de créneau, modification d'un créneau indisponible.
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { Task, Busy, Rule, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour, ALERTS, alertLabel, wd, DAY_LONG, Series, DAY_ALERTS, dayAlertLabel } from './lib';
+import { Task, Busy, Rule, hm, longDate, shortSlot, busyFor, freeSlots, startOfDay, addDays, isoDay, fmtDur, atHour, ALERTS, alertLabel, wd, DAY_LONG, Series, DAY_ALERTS, dayAlertLabel, wazeUrl, findAddress, api } from './lib';
 import { useStore, set, get, updateTask, deleteTask, scheduleTask, busyException, closeTask, plannedMin, saveRule, deleteRule, createTask, saveSeries, removeSeries, saveEvent, removeEvent } from './store';
 import { Icon, ProjectPicker, useMedia } from './ui';
 
@@ -29,8 +29,9 @@ export function TaskDetail({ id }: { id: string }) {
   const t = s.tasks[id];
   const [title, setTitle] = useState(t?.title || '');
   const [notes, setNotes] = useState(t?.notes || '');
+  const [loc, setLoc] = useState(t?.location || '');
   const timer = useRef<any>(null);
-  useEffect(() => { setTitle(t?.title || ''); setNotes(t?.notes || ''); }, [id]);
+  useEffect(() => { setTitle(t?.title || ''); setNotes(t?.notes || ''); setLoc(t?.location || ''); }, [id]);
   if (!t) return null;
   const close = () => { flush(); set({ detail: null }); };
   const later = (patch: Partial<Task>) => { clearTimeout(timer.current); timer.current = setTimeout(() => updateTask(id, patch), 1000); };
@@ -40,6 +41,7 @@ export function TaskDetail({ id }: { id: string }) {
     const p: Partial<Task> = {};
     if (title.trim() && title !== cur.title) p.title = title.trim();
     if (notes !== cur.notes) p.notes = notes;
+    if ((loc.trim() || null) !== (cur.location || null)) p.location = loc.trim() || null;
     if (Object.keys(p).length) updateTask(id, p);
   };
   const st = t.start_at ? new Date(t.start_at) : null, en = t.end_at ? new Date(t.end_at) : null;
@@ -98,10 +100,24 @@ export function TaskDetail({ id }: { id: string }) {
           <button type="button" class="btn btn-icon btn-ghost" aria-label="Retirer l’étiquette Non terminée" onClick={() => updateTask(id, { carried_over: 0 })}><Icon name="x" /></button>
         </div>
       )}
+      <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>
+        <label for="t-loc">Adresse</label>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <AddressInput value={loc} onChange={(v, now) => { setLoc(v); if (now) updateTask(id, { location: v.trim() || null }); else later({ location: v.trim() || null }); }} />
+          {loc.trim() && <a class="btn btn-primary waze" href={wazeUrl(loc.trim())} target="_blank" rel="noopener" onClick={flush} aria-label={`Ouvrir ${loc.trim()} dans Waze`}><Icon name="nav" /> Waze</a>}
+        </div>
+      </div>
       <label class="field" style={{ flex: 1 }}>Notes
         <textarea class="input" rows={8} style={{ minHeight: '160px', flex: 1 }} placeholder="Ce qui est fait, ce qui reste, des liens…" value={notes}
           onInput={(e: any) => { setNotes(e.target.value); later({ notes: e.target.value }); }} />
       </label>
+      {(() => { const found = findAddress(notes); return found && found !== loc.trim() ? (
+        <div class="card" style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '13px', background: 'var(--bg)' }}>
+          <Icon name="pin" /><span style={{ flex: '1 1 160px', minWidth: 0 }}>Adresse dans les notes : <strong>{found}</strong></span>
+          <a class="btn waze" href={wazeUrl(found)} target="_blank" rel="noopener"><Icon name="nav" /> Waze</a>
+          {!loc.trim() && <button type="button" class="btn" onClick={() => { setLoc(found); updateTask(id, { location: found }); }}>Utiliser comme adresse</button>}
+        </div>
+      ) : null; })()}
       <button type="button" class="btn btn-danger" onClick={() => { flush(); deleteTask(id); }}><Icon name="trash" /> Supprimer la tâche</button>
     </Shell>
   );
@@ -371,6 +387,7 @@ export function SeriesDialog() {
   const p2 = (n: number) => String(n).padStart(2, '0');
   const tStart = t?.start_at ? new Date(t.start_at) : null, tEnd = t?.end_at ? new Date(t.end_at) : null;
   const [title, setTitle] = useState(se?.title || t?.title || '');
+  const [loc, setLoc] = useState(se?.location || t?.location || '');
   const [pid, setPid] = useState<string | null>(se ? se.project_id : t ? t.project_id : null);
   const [days, setDays] = useState<string[]>(se ? se.weekdays.split(',') : [String(tStart ? wd(tStart) + 1 : d.weekday || 1)]);
   const [st, setSt] = useState(se?.start_time || (tStart ? `${p2(tStart.getHours())}:${p2(tStart.getMinutes())}` : d.start || '17:00'));
@@ -386,7 +403,7 @@ export function SeriesDialog() {
     if (!title.trim()) return setErr('Donne-lui un titre.');
     if (freq === 'weekly' && !days.length) return setErr('Choisis au moins un jour.');
     if (timed && !(en > st)) return setErr('L’heure de fin doit être après le début.');
-    const body: any = { title: title.trim(), project_id: pid, freq, weekdays: days.join(','), month_day: freq === 'monthly' ? mday : null, start_time: timed ? st : '', end_time: timed ? en : '', alert1_min: a1 };
+    const body: any = { title: title.trim(), location: loc.trim() || null, project_id: pid, freq, weekdays: days.join(','), month_day: freq === 'monthly' ? mday : null, start_time: timed ? st : '', end_time: timed ? en : '', alert1_min: a1 };
     if (!se && t) body.from_task = t.id;
     if (await saveSeries(se?.id || null, body)) close();
   };
@@ -394,6 +411,9 @@ export function SeriesDialog() {
     <Shell title={se ? 'Tâche récurrente' : 'Nouvelle tâche récurrente'} onClose={close}>
       <div class="muted" style={{ fontSize: '13px' }}>Une tâche normale, créée automatiquement chaque semaine ou chaque mois. Chaque occurrence se clôture ou se supprime seule.</div>
       <label class="field">Titre<input class="input" value={title} placeholder="Coiffeur, sport…" maxLength={200} onInput={(e: any) => setTitle(e.target.value)} /></label>
+      <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Adresse (facultatif)
+        <AddressInput value={loc} onChange={v => setLoc(v)} />
+      </div>
       <div class="field" style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)' }}>Projet
         <ProjectPicker value={pid} onChange={setPid} />
       </div>
@@ -470,5 +490,33 @@ export function EventDialog() {
       <button type="button" class="btn btn-primary" onClick={save}>Enregistrer</button>
       {ev && <button type="button" class="btn btn-danger" onClick={async () => { if (confirm(`Supprimer « ${ev.title} » ?`)) { await removeEvent(ev.id); close(); } }}><Icon name="trash" /> Supprimer l’événement</button>}
     </Shell>
+  );
+}
+
+// Champ d'adresse avec suggestions (OpenStreetMap, via le serveur).
+function AddressInput({ value, onChange }: { value: string; onChange: (v: string, now?: boolean) => void }) {
+  const [sugg, setSugg] = useState<string[]>([]);
+  const [open, setOpen] = useState(false);
+  const tm = useRef<any>(null), seq = useRef(0);
+  const ask = (q: string) => {
+    clearTimeout(tm.current);
+    if (q.trim().length < 4) { setSugg([]); return; }
+    tm.current = setTimeout(async () => {
+      const n = ++seq.current;
+      try { const r = await api<string[]>('/geo?q=' + encodeURIComponent(q.trim())); if (n === seq.current) { setSugg(r); setOpen(true); } } catch { /* sans suggestions */ }
+    }, 350);
+  };
+  return (
+    <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+      <input class="input" style={{ width: '100%' }} value={value} placeholder="Rue, numéro, commune" maxLength={300} autoComplete="off" role="combobox" aria-expanded={open && sugg.length > 0} aria-autocomplete="list"
+        onInput={(e: any) => { onChange(e.target.value); ask(e.target.value); }}
+        onFocus={() => sugg.length && setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={(e: any) => { if (e.key === 'Escape') setOpen(false); }} />
+      {open && sugg.length > 0 && (
+        <div class="addr-list" role="listbox">
+          {sugg.map(x => <button type="button" role="option" onMouseDown={(e: any) => e.preventDefault()} onClick={() => { onChange(x, true); setSugg([]); setOpen(false); }}><Icon name="pin" /> <span>{x}</span></button>)}
+        </div>
+      )}
+    </div>
   );
 }

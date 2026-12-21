@@ -97,7 +97,7 @@ export async function carryOver(env: Env) {
   await generateSeries(env); // occurrences des tâches récurrentes, 3 semaines à l'avance
 }
 
-const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min', 'alert1_min', 'alert2_min', 'day_date'];
+const TASK_FIELDS = ['title', 'notes', 'project_id', 'status', 'estimate_min', 'due_date', 'start_at', 'end_at', 'priority', 'position', 'carried_over', 'actual_min', 'alert1_min', 'alert2_min', 'day_date', 'location'];
 const STATUSES = ['todo', 'planned', 'in_progress', 'done'];
 export const COLORS = ['orange', 'blue', 'green', 'violet', 'pink', 'teal'];
 
@@ -109,6 +109,7 @@ export function cleanTask(input: any, partial: boolean) {
     out.title = out.title.trim();
   }
   if ('notes' in out && (typeof out.notes !== 'string' || out.notes.length > 10000)) throw new Error('Notes trop longues.');
+  if ('location' in out) { if (out.location !== null && (typeof out.location !== 'string' || out.location.length > 300)) throw new Error('Adresse trop longue.'); if (typeof out.location === 'string') out.location = out.location.trim() || null; }
   if ('status' in out && !STATUSES.includes(out.status)) throw new Error('Statut inconnu.');
   if ('actual_min' in out && out.actual_min !== null && !(Number.isInteger(out.actual_min) && out.actual_min >= 0 && out.actual_min <= 24 * 60)) throw new Error('Temps passé invalide.');
   for (const k of ['alert1_min', 'alert2_min']) if (k in out && !validAlert(out[k])) throw new Error('Alerte invalide.');
@@ -200,6 +201,26 @@ async function route(req: Request, env: Env, url: URL): Promise<Response> {
   if (em && m === 'DELETE') { await deleteEvent(env, em[1]); return json({ ok: true }); }
 
   // Tâches récurrentes
+  // Autocomplétion d'adresses : Photon (OpenStreetMap, gratuit, sans clé), orienté Belgique.
+  if (p === '/geo' && m === 'GET') {
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
+    if (q.length < 3) return json([]);
+    try {
+      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=fr&limit=6&lat=50.83&lon=4.40`, { headers: { 'user-agent': 'Efficace (planificateur personnel)' } });
+      if (!r.ok) return json([]);
+      const d: any = await r.json();
+      const seen = new Set<string>();
+      const out = (d.features || []).map((f: any) => {
+        const a = f.properties || {};
+        const street = [a.street || (a.type === 'street' ? a.name : ''), a.housenumber].filter(Boolean).join(' ');
+        const place = [a.postcode, a.city || a.town || a.village || a.district].filter(Boolean).join(' ');
+        const name = a.name && a.name !== a.street && a.type !== 'street' && a.type !== 'house' ? a.name : '';
+        const label = [name, street, place, a.country && a.country !== 'Belgique' && a.country !== 'België' ? a.country : ''].filter(Boolean).join(', ');
+        return label;
+      }).filter((l: string) => l && !seen.has(l) && (seen.add(l), true));
+      return json(out);
+    } catch { return json([]); }
+  }
   if (p === '/series' && m === 'GET') return json((await env.DB.prepare('SELECT * FROM task_series ORDER BY title').all()).results);
   if (p === '/series' && m === 'POST') {
     const b = await body();

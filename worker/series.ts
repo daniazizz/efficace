@@ -10,13 +10,14 @@ const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function cleanSeries(b: any, partial: boolean) {
   const o: any = {};
-  for (const k of ['title', 'notes', 'project_id', 'freq', 'weekdays', 'month_day', 'start_time', 'end_time', 'alert1_min', 'alert2_min']) if (k in b) o[k] = b[k];
+  for (const k of ['title', 'notes', 'location', 'project_id', 'freq', 'weekdays', 'month_day', 'start_time', 'end_time', 'alert1_min', 'alert2_min']) if (k in b) o[k] = b[k];
   o.freq = o.freq === 'monthly' ? 'monthly' : 'weekly';
   if (o.freq === 'monthly') { o.weekdays = ''; if (!(Number.isInteger(o.month_day) && (o.month_day === -1 || (o.month_day >= 1 && o.month_day <= 31)))) throw new Error('Jour du mois invalide.'); }
   else o.month_day = null;
   if (!o.start_time && !o.end_time) { o.start_time = ''; o.end_time = ''; } // sans horaire
   if (!partial || 'title' in o) { if (typeof o.title !== 'string' || !o.title.trim() || o.title.length > 200) throw new Error('Titre obligatoire.'); o.title = o.title.trim(); }
   if ('notes' in o && typeof o.notes !== 'string') throw new Error('Notes invalides.');
+  if ('location' in o) { if (o.location !== null && (typeof o.location !== 'string' || o.location.length > 300)) throw new Error('Adresse invalide.'); o.location = typeof o.location === 'string' ? o.location.trim() || null : null; }
   if (o.freq === 'weekly' && !/^[1-7](,[1-7])*$/.test(String(o.weekdays || ''))) throw new Error('Jours invalides.');
   if (o.start_time || o.end_time) {
     if (!HM.test(o.start_time ?? '') || !(HM.test(o.end_time ?? '') || o.end_time === '24:00') || o.end_time <= o.start_time) throw new Error('Heures invalides.');
@@ -45,16 +46,16 @@ export async function generateSeries(env: Env, onlyId?: string) {
       const day = addDaysLocal(today, i);
       if (!matches(s, day)) continue;
       if (!s.start_time) { // sans horaire : une tâche pour la journée (alerte ce jour-là)
-        stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasks (id, title, notes, project_id, status, estimate_min, due_date, start_at, end_at, priority, done_at, position, carried_over, carried_over_at, created_at, updated_at, alert1_min, alert2_min, series_id, series_date, day_date)
-          VALUES (?, ?, ?, ?, 'planned', NULL, NULL, NULL, NULL, 0, NULL, 0, 0, NULL, ?, ?, ?, NULL, ?, ?, ?)`)
-          .bind(uid(), s.title, s.notes || '', s.project_id, t, t, s.alert1_min, s.id, day, day));
+        stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasks (id, title, notes, project_id, status, estimate_min, due_date, start_at, end_at, priority, done_at, position, carried_over, carried_over_at, created_at, updated_at, alert1_min, alert2_min, series_id, series_date, day_date, location)
+          VALUES (?, ?, ?, ?, 'planned', NULL, NULL, NULL, NULL, 0, NULL, 0, 0, NULL, ?, ?, ?, NULL, ?, ?, ?, ?)`)
+          .bind(uid(), s.title, s.notes || '', s.project_id, t, t, s.alert1_min, s.id, day, day, s.location ?? null));
         continue;
       }
       const slot = slotOf(s, day);
       if (slot.end_at <= t) continue;
-      stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasks (id, title, notes, project_id, status, estimate_min, due_date, start_at, end_at, priority, done_at, position, carried_over, carried_over_at, created_at, updated_at, alert1_min, alert2_min, series_id, series_date)
-        VALUES (?, ?, ?, ?, 'planned', NULL, NULL, ?, ?, 0, NULL, 0, 0, NULL, ?, ?, ?, ?, ?, ?)`)
-        .bind(uid(), s.title, s.notes || '', s.project_id, slot.start_at, slot.end_at, t, t, s.alert1_min, s.alert2_min, s.id, day));
+      stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO tasks (id, title, notes, project_id, status, estimate_min, due_date, start_at, end_at, priority, done_at, position, carried_over, carried_over_at, created_at, updated_at, alert1_min, alert2_min, series_id, series_date, location)
+        VALUES (?, ?, ?, ?, 'planned', NULL, NULL, ?, ?, 0, NULL, 0, 0, NULL, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(uid(), s.title, s.notes || '', s.project_id, slot.start_at, slot.end_at, t, t, s.alert1_min, s.alert2_min, s.id, day, s.location ?? null));
     }
   }
   for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
@@ -67,7 +68,7 @@ export async function dropFuture(env: Env, id: string) {
 
 export async function createSeries(env: Env, body: any, fromTask?: string) {
   const s = cleanSeries(body, false);
-  const row = { id: uid(), notes: '', project_id: null, alert1_min: null, alert2_min: null, month_day: null, ...s, created_at: now(), updated_at: now() };
+  const row = { id: uid(), notes: '', location: null, project_id: null, alert1_min: null, alert2_min: null, month_day: null, ...s, created_at: now(), updated_at: now() };
   const cols = Object.keys(row);
   await env.DB.prepare(`INSERT INTO task_series (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).bind(...cols.map(c => (row as any)[c])).run();
   if (fromTask) { // la tâche d'origine devient la première occurrence
@@ -86,8 +87,8 @@ export async function updateSeries(env: Env, id: string, body: any) {
   const cur: any = await env.DB.prepare('SELECT * FROM task_series WHERE id = ?').bind(id).first();
   if (!cur) throw new Error('Tâche récurrente introuvable.');
   const s = { ...cur, ...cleanSeries({ ...cur, ...body }, false), updated_at: now() };
-  await env.DB.prepare('UPDATE task_series SET title = ?, notes = ?, project_id = ?, freq = ?, weekdays = ?, month_day = ?, start_time = ?, end_time = ?, alert1_min = ?, alert2_min = ?, updated_at = ? WHERE id = ?')
-    .bind(s.title, s.notes || '', s.project_id, s.freq, s.weekdays, s.month_day, s.start_time, s.end_time, s.alert1_min, s.alert2_min, s.updated_at, id).run();
+  await env.DB.prepare('UPDATE task_series SET title = ?, notes = ?, location = ?, project_id = ?, freq = ?, weekdays = ?, month_day = ?, start_time = ?, end_time = ?, alert1_min = ?, alert2_min = ?, updated_at = ? WHERE id = ?')
+    .bind(s.title, s.notes || '', s.location ?? null, s.project_id, s.freq, s.weekdays, s.month_day, s.start_time, s.end_time, s.alert1_min, s.alert2_min, s.updated_at, id).run();
   await dropFuture(env, id);
   await generateSeries(env, id);
   return s;

@@ -2,13 +2,13 @@
 export type Task = {
   id: string; title: string; notes: string; project_id: string | null; status: 'todo' | 'planned' | 'in_progress' | 'done';
   estimate_min: number | null; due_date: string | null; start_at: string | null; end_at: string | null;
-  priority: number; done_at: string | null; position: number; carried_over: number; carried_over_at: string | null; actual_min?: number | null; alert1_min?: number | null; alert2_min?: number | null; series_id?: string | null; series_date?: string | null; day_date?: string | null;
+  priority: number; done_at: string | null; position: number; carried_over: number; carried_over_at: string | null; actual_min?: number | null; alert1_min?: number | null; alert2_min?: number | null; series_id?: string | null; series_date?: string | null; day_date?: string | null; location?: string | null;
   created_at: string; updated_at: string;
 };
 export type Project = { id: string; name: string; color: string; position: number; archived_at: string | null };
 export type Rule = { id: string; label: string; weekdays: string; start_time: string; end_time: string; alert_min?: number | null };
 export type Exc = { id: string; rule_id: string; date: string; kind: 'skip' | 'override'; start_time: string | null; end_time: string | null };
-export type Series = { id: string; title: string; notes: string; project_id: string | null; freq: 'weekly' | 'monthly'; month_day: number | null; weekdays: string; start_time: string; end_time: string; alert1_min: number | null; alert2_min: number | null };
+export type Series = { id: string; title: string; notes: string; location?: string | null; project_id: string | null; freq: 'weekly' | 'monthly'; month_day: number | null; weekdays: string; start_time: string; end_time: string; alert1_min: number | null; alert2_min: number | null };
 export type Ev = { id: string; title: string; notes: string; start_date: string; end_date: string; skip_work: number };
 export type Busy = { rule: Rule; date: string; start: Date; end: Date; exception: boolean };
 
@@ -123,6 +123,18 @@ export function lanes<T extends { s: number; e: number }>(items: T[]): (T & { la
 
 // Alertes push : minutes avant le début ; -1 = aucune.
 export const ALERTS = [-1, 0, 5, 10, 15, 30, 60, 120, 1440];
+// Lien universel Waze : ouvre l'app si elle est installée, sinon le site.
+export const wazeUrl = (address: string) => `https://waze.com/ul?q=${encodeURIComponent(address)}&navigate=yes`;
 export const DAY_ALERTS = [-1, 420, 480, 540, 600, 660, 720, 840, 1020, 1200];
 export const dayAlertLabel = (m: number) => m < 0 ? 'Aucune' : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 export const alertLabel = (m: number) => m < 0 ? 'Aucune' : m === 0 ? 'Au début' : m === 1440 ? 'La veille (1 jour avant)' : m >= 60 ? `${m / 60} h avant` : `${m} min avant`;
+
+// Repère une adresse belge dans un texte : « Rue X 12, 1170 Commune » (rue, numéro, code postal à 4 chiffres, commune).
+export function findAddress(text: string): string | null {
+  const re = /([A-ZÀ-Ýa-zà-ÿ][A-Za-zÀ-ÿ'’.\- ]{2,60}?\s\d{1,4}[A-Za-z]?(?:\s*(?:\/|bte|boîte|bus)\s*\w{1,4})?)\s*,?\s+(\d{4})\s+([A-ZÀ-Ý][A-Za-zÀ-ÿ'’\- ]{1,40}?)(?=[\n,.;)]|$| {2})/m;
+  for (const line of text.split('\n')) {
+    const m = line.match(re);
+    if (m) return `${m[1].trim()}, ${m[2]} ${m[3].trim()}`;
+  }
+  return null;
+}

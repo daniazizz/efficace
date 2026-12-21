@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   series_id TEXT,
   series_date TEXT,
   day_date TEXT,
+  location TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -101,7 +102,7 @@ CREATE TABLE IF NOT EXISTS push_sent (item TEXT NOT NULL, slot INTEGER NOT NULL,
 -- Tâches récurrentes (décembre 2026) :
 -- ALTER TABLE tasks ADD COLUMN series_id TEXT;
 -- ALTER TABLE tasks ADD COLUMN series_date TEXT;
-CREATE TABLE IF NOT EXISTS task_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', project_id TEXT, freq TEXT NOT NULL DEFAULT 'weekly', month_day INTEGER, weekdays TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, alert1_min INTEGER, alert2_min INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS task_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', location TEXT, project_id TEXT, freq TEXT NOT NULL DEFAULT 'weekly', month_day INTEGER, weekdays TEXT NOT NULL, start_time TEXT NOT NULL, end_time TEXT NOT NULL, alert1_min INTEGER, alert2_min INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_series ON tasks(series_id, series_date) WHERE series_id IS NOT NULL;
 -- ALTER TABLE task_series ADD COLUMN freq TEXT NOT NULL DEFAULT 'weekly';
 -- ALTER TABLE task_series ADD COLUMN month_day INTEGER;
@@ -112,3 +113,6 @@ CREATE INDEX IF NOT EXISTS idx_tasks_day ON tasks(day_date);
 -- Événements (vacances, jours fériés) :
 -- ALTER TABLE busy_exceptions ADD COLUMN source TEXT;  -- id de l'événement qui a supprimé le créneau
 CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', start_date TEXT NOT NULL, end_date TEXT NOT NULL, skip_work INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+-- Adresse d'une tâche (bouton Waze) :
+-- ALTER TABLE tasks ADD COLUMN location TEXT;
+-- ALTER TABLE task_series ADD COLUMN location TEXT;
